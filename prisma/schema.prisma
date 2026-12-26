@@ -1,0 +1,230 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum DietType {
+  veg
+  jain
+  eggetarian
+  nonveg
+}
+
+enum OrderStatus {
+  PLACED
+  ACCEPTED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum RefundStatus {
+  NONE
+  INITIATED
+  PROCESSED
+  PENDING_HOTEL_APPROVAL
+  ESCALATED_TO_HUMAN
+  NOT_ELIGIBLE
+}
+
+enum SupportCategory {
+  PREPARING_REFUND_REQUEST
+  QUALITY_ISSUE
+  MISSING_ITEM
+  DELAY
+  UNCLEAR_DISPUTE
+  OTHER
+}
+
+enum SupportPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum SupportStatus {
+  OPEN
+  PENDING_HOTEL
+  IN_REVIEW
+  RESOLVED
+}
+
+model Restaurant {
+  id          String  @id
+  name        String
+  city        String
+  cuisine     String
+  description String
+  lat         Float
+  lng         Float
+  rating      Float
+  reviewCount Int     @default(120)
+  open_hours  String
+  is_open     Boolean
+  price_band  Int
+  dishes      Dish[]
+
+  @@index([city])
+  @@index([cuisine])
+}
+
+model Dish {
+  id            String     @id
+  restaurant_id String
+  restaurant    Restaurant @relation(fields: [restaurant_id], references: [id], onDelete: Cascade)
+  name          String
+  slug          String     @default("")
+  imageKey      String     @default("default-plate")
+  veg_type      String
+  isVeg         Boolean    @default(true)
+  hasEgg        Boolean    @default(false)
+  jain_friendly Boolean
+  spice_level   Int
+  allergens     String[]
+  price         Int
+  proteinG      Float      @default(12)
+  carbsG        Float      @default(42)
+  fiberG        Float      @default(4)
+  sugarG        Float      @default(5)
+  fatG          Float      @default(12)
+  calories      Int        @default(350)
+  cuisine       String     @default("")
+  category      String     @default("indian")
+  tags          String[]   @default([])
+  prep_minutes  Int
+  rating        Float
+  cartItems     CartItem[]
+
+  @@index([restaurant_id])
+  @@index([veg_type])
+  @@index([restaurant_id, isVeg, hasEgg, price])
+  @@index([category])
+}
+
+model User {
+  id                 String              @id @default(uuid())
+  email              String              @unique
+  passwordHash       String
+  googleId           String?
+  authProvider       String              @default("local")
+  name               String
+  phone              String?
+  city               String
+  address            String
+  lat                Float
+  lng                Float
+  diet               DietType            @default(veg)
+  primaryDietLabel   String?
+  dietaryFlags       String[]
+  allergens          String[]
+  spiceLevel         String              @default("Medium")
+  tasteProfile       String[]
+  defaultBudget          Int                 @default(500)
+  isEphemeral            Boolean             @default(false)
+  hasCompletedOnboarding Boolean             @default(false)
+  createdAt              DateTime            @default(now())
+  cartItems          CartItem[]
+  orderConfirmations OrderConfirmation[]
+  orders             Order[]
+  supportTickets     SupportTicket[]
+  mcpApiKeys         McpApiKey[]
+
+  @@index([city])
+  @@index([googleId])
+}
+
+model CartItem {
+  id           String @id @default(uuid())
+  userId       String
+  user         User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dishId       String
+  dish         Dish   @relation(fields: [dishId], references: [id], onDelete: Cascade)
+  restaurantId String
+  quantity     Int
+
+  @@unique([userId, dishId])
+  @@index([userId])
+}
+
+model OrderConfirmation {
+  confirmationId       String   @id @default(uuid())
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartHash             String
+  totalAmount          Int
+  requiresHighValueAck Boolean  @default(false)
+  expiresAt            DateTime
+  used                 Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Order {
+  id                 String          @id
+  userId             String
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title              String?
+  restaurantName     String
+  itemsJson          Json
+  subtotal           Int
+  gst                Int
+  deliveryFee        Int
+  totalAmount        Int
+  status             OrderStatus     @default(PLACED)
+  etaMins            Int
+  statusTimeline     Json
+  refundStatus       RefundStatus    @default(NONE)
+  refundAmount       Int             @default(0)
+  cancellationFee    Int             @default(0)
+  refundRefId        String?
+  cancellationReason String?
+  cancelledAt        DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  supportTickets     SupportTicket[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model SupportTicket {
+  id        String          @id
+  userId    String
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId   String?
+  order     Order?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  category  SupportCategory
+  priority  SupportPriority
+  reason    String
+  aiSummary String
+  status    SupportStatus   @default(OPEN)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([userId])
+  @@index([orderId])
+  @@index([status])
+}
+
+model McpApiKey {
+  id         String    @id @default(uuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label      String
+  keyHash    String    @unique
+  keyPrefix  String
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  @@index([userId])
+}
