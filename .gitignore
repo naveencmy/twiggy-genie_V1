@@ -1,14 +1,33 @@
+# Dependencies & Build Outputs
 node_modules/
+dist/
+.next/
+out/
+coverage/
+.aws-sam/
+infra/localstack/.localstack/
+
+# Environment & Local Secrets
 .env
 .env.*
 !.env.example
-dist/
-.next/
-*.log
-.DS_Store
+env.local.json
+infra/sam/env.local.json
 
+# Logs, Temp & Local DB Artifacts
+*.log
+*.tmp
+*.bak
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db
+
+# Generated Prisma Client
 /generated/prisma
-## Agnet skills 
+
+# Agent / IDE local folders
 .claude/
 .agents/
 .windsurf/
