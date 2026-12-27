@@ -2,9 +2,16 @@ import serverlessExpress from "@codegenie/serverless-express";
 import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { app } from "./app.js";
 
+type ServerlessHandler = (event: unknown, context: unknown) => Promise<unknown>;
+type ServerlessExpressFn = (opts: { app: typeof app }) => ServerlessHandler;
+
+const createServerlessExpress: ServerlessExpressFn =
+  (serverlessExpress as unknown as { default?: ServerlessExpressFn }).default ??
+  (serverlessExpress as unknown as ServerlessExpressFn);
+
 let ssmHydrated = false;
 let ssmClient: SSMClient | null = null;
-let cachedHandler: ReturnType<typeof serverlessExpress> | null = null;
+let cachedHandler: ServerlessHandler | null = null;
 
 async function ensureSsmLoaded(): Promise<void> {
   if (ssmHydrated) return;
@@ -48,7 +55,7 @@ async function ensureSsmLoaded(): Promise<void> {
 export async function handler(event: unknown, context: unknown) {
   await ensureSsmLoaded();
   if (!cachedHandler) {
-    cachedHandler = serverlessExpress({ app });
+    cachedHandler = createServerlessExpress({ app });
   }
   const ev = event as {
     rawPath?: string;
