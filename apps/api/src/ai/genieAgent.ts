@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient, type OrderStatus } from "../../../../generated/prisma/client.js";
 import {
@@ -1128,6 +1128,7 @@ async function executeTool(
 export async function runGenieAgentTurn(params: {
   auth: DualAuthContext;
   userMessage: string;
+  idempotencyKey?: string;
   onEvent: (event: GenieAgentStreamEvent) => void;
 }): Promise<{ reply: string; metrics: AgentMetrics; suggestions: string[] }> {
   const startedAt = Date.now();
@@ -1181,6 +1182,144 @@ export async function runGenieAgentTurn(params: {
         `High veggie & fiber bowls`,
         `Rich carbs & biryani`,
       ],
+    };
+  }
+
+  // Deterministic, IAM-gated, Idempotent Explicit Voice/Text Add-to-Cart
+  // (Never runs on DISCOVERY or GREETING turns)
+  if (extracted.intent === "CART_ADD") {
+    const iam = evaluateAgentIamPolicy(params.auth.agentRole, "mcp:add_to_cart");
+    if (!iam.allowed) {
+      const reply = "Your current session does not have permission to add items to the cart. Please sign in again.";
+      for (const chunk of reply.split(/(\s+)/)) {
+        if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+      }
+      return {
+        reply,
+        metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 0, promptTokens: 0, completionTokens: 0 },
+        suggestions: ["Sign in to continue"],
+      };
+    }
+
+    const prisma = getPrisma();
+    const cleanedQuery = params.userMessage
+      .toLowerCase()
+      .replace(/\b(add|put|please|to|into|my|the|cart|bag|plate|one|a|an)\b/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (!cleanedQuery || cleanedQuery.length < 2) {
+      const reply = "Which dish would you like me to add to your cart? You can tap ADD on any dish card or say the full dish name.";
+      for (const chunk of reply.split(/(\s+)/)) {
+        if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+      }
+      return {
+        reply,
+        metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 0, promptTokens: 0, completionTokens: 0 },
+        suggestions: [`Safe ${params.auth.user.diet} dinner in ${params.auth.user.city}`],
+      };
+    }
+
+    const windowBucket = Math.floor(Date.now() / 60_000);
+    const voiceIdemKey =
+      params.idempotencyKey ||
+      createHash("sha256")
+        .update(`${params.auth.user.id}:${cleanedQuery}:${windowBucket}`)
+        .digest("hex");
+
+    const { createPrismaMcpDeps } = await import("../mcp/prismaMcpAdapter.js");
+    const { createMcpCore } = await import("../../../../packages/mcp-core/src/index.js");
+    const mcpDeps = createPrismaMcpDeps();
+    const existingReplay = await mcpDeps.idempotency.get(`add:${params.auth.user.id}:${voiceIdemKey}`);
+    if (existingReplay) {
+      const reply = `**${String(existingReplay.dish_name ?? "That dish")}** is already in your cart from this request. Ready to review your cart when you are!`;
+      for (const chunk of reply.split(/(\s+)/)) {
+        if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+      }
+      return {
+        reply,
+        metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 0, promptTokens: 0, completionTokens: 0 },
+        suggestions: ["Preview my cart", "Find another dish"],
+      };
+    }
+
+    const candidates = await prisma.dish.findMany({
+      where: {
+        restaurant: { city: { equals: params.auth.user.city, mode: "insensitive" }, is_open: true },
+        name: { contains: cleanedQuery, mode: "insensitive" },
+      },
+      include: { restaurant: true },
+      take: 6,
+      orderBy: { rating: "desc" },
+    });
+
+    const safeMatches = candidates.filter(
+      (d) => assertDietAndAllergenSafe(params.auth.user, d).ok
+    );
+
+    if (safeMatches.length === 0) {
+      const reply = `I couldn't find an exact safe match for "${cleanedQuery}" in ${params.auth.user.city}. Try searching for the dish first so you can tap ADD on the exact card.`;
+      for (const chunk of reply.split(/(\s+)/)) {
+        if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+      }
+      return {
+        reply,
+        metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 0, promptTokens: 0, completionTokens: 0 },
+        suggestions: [`Search ${cleanedQuery}`, `Safe ${params.auth.user.diet} dinner in ${params.auth.user.city}`],
+      };
+    }
+
+    const exactMatch = safeMatches.find(
+      (d) => d.name.trim().toLowerCase() === cleanedQuery
+    );
+    const uniqueNames = new Set(safeMatches.map((d) => d.name.trim().toLowerCase()));
+    if (!exactMatch && uniqueNames.size > 1) {
+      const namesList = Array.from(uniqueNames).slice(0, 3).join(", ");
+      const reply = `I found a few matching dishes (${namesList}). Which exact one would you like me to add to your cart?`;
+      for (const chunk of reply.split(/(\s+)/)) {
+        if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+      }
+      return {
+        reply,
+        metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 0, promptTokens: 0, completionTokens: 0 },
+        suggestions: Array.from(uniqueNames).slice(0, 3).map((n) => `Add ${n} to cart`),
+      };
+    }
+
+    const targetDish = exactMatch ?? safeMatches[0];
+    const core = createMcpCore(mcpDeps);
+    const outcome = await core.callTool(
+      {
+        user: {
+          id: params.auth.user.id,
+          email: params.auth.user.email,
+          name: params.auth.user.name,
+          city: params.auth.user.city,
+          lat: params.auth.user.lat,
+          lng: params.auth.user.lng,
+          diet: params.auth.user.diet,
+          allergens: params.auth.user.allergens,
+          defaultBudget: params.auth.user.defaultBudget,
+        },
+        agentRole: params.auth.agentRole,
+        requestId: randomUUID(),
+      },
+      "add_to_cart",
+      { dish_id: targetDish.id, quantity: 1 },
+      voiceIdemKey
+    );
+
+    const reply = outcome.isError
+      ? String(outcome.payload.message ?? "Unable to add that dish to your cart.")
+      : `Added **${targetDish.name}** (₹${targetDish.price}) from ${targetDish.restaurant.name} to your cart. Would you like to preview your cart or add anything else?`;
+
+    for (const chunk of reply.split(/(\s+)/)) {
+      if (chunk.length > 0) params.onEvent({ type: "text", delta: chunk });
+    }
+    return {
+      reply,
+      metrics: { latencyMs: Date.now() - startedAt, toolCallsCount: 1, promptTokens: 0, completionTokens: 0 },
+      suggestions: ["Preview my cart", "Add another dish", "Track my order"],
     };
   }
 

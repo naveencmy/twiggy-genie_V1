@@ -90,6 +90,7 @@ export function GenieShell() {
   };
 
   const streamAbortRef = useRef<AbortController | null>(null);
+  const lastTurnRef = useRef<{ prompt: string; ts: number }>({ prompt: "", ts: 0 });
 
   // Bootstrap initial session, cart, and personalized suggestions
   useEffect(() => {
@@ -193,8 +194,30 @@ export function GenieShell() {
 
   const handleSendMessage = useCallback(
     async (text: string) => {
-      const userMsgId = `msg_u_${Date.now()}`;
-      const assistantMsgId = `msg_a_${Date.now() + 1}`;
+      const normalizedPrompt = text.trim().toLowerCase();
+      if (!normalizedPrompt || isStreaming) return;
+
+      const now = Date.now();
+      const isRapidDuplicate =
+        lastTurnRef.current.prompt === normalizedPrompt &&
+        now - lastTurnRef.current.ts < 3000;
+      if (isRapidDuplicate) return;
+
+      // Prevent stacking repeated error bubbles for identical consecutive prompts
+      const lastUserMsg = [...messages].reverse().find((m) => m.role === "user");
+      const lastAssistantMsg = messages[messages.length - 1];
+      if (
+        lastUserMsg &&
+        lastUserMsg.content.trim().toLowerCase() === normalizedPrompt &&
+        lastAssistantMsg?.role === "assistant" &&
+        lastAssistantMsg.error
+      ) {
+        return;
+      }
+
+      lastTurnRef.current = { prompt: normalizedPrompt, ts: now };
+      const userMsgId = `msg_u_${now}`;
+      const assistantMsgId = `msg_a_${now + 1}`;
 
       setMessages((prev) => [
         ...prev,
@@ -302,7 +325,7 @@ export function GenieShell() {
         streamAbortRef.current = null;
       }
     },
-    [user]
+    [user, isStreaming, messages]
   );
 
   const handleStopStreaming = () => {

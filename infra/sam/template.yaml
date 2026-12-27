@@ -1,0 +1,91 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Twiggy Genie Stateless MCP Lambda + HTTP API Gateway
+
+Globals:
+  Function:
+    Runtime: nodejs24.x
+    Timeout: 29
+    MemorySize: 512
+    Architectures:
+      - x86_64
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+  DatabaseUrlSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:ap-south-1:000000000000:secret:twiggy-genie/database-url
+  JwtSecretArn:
+    Type: String
+    Default: arn:aws:secretsmanager:ap-south-1:000000000000:secret:twiggy-genie/jwt-secret
+  CorsAllowedOrigin:
+    Type: String
+    Default: https://main.amplifyapp.com
+
+Resources:
+  TwiggyMcpHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: !Ref EnvironmentName
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsAllowedOrigin
+          - http://localhost:3000
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+          - X-Request-Id
+        AllowMethods:
+          - POST
+          - OPTIONS
+
+  TwiggyMcpFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "twiggy-genie-mcp-${EnvironmentName}"
+      CodeUri: ../../
+      Handler: apps/lambda-mcp/src/handler.handler
+      Description: Stateless Streamable HTTP / JSON-RPC MCP endpoint for Twiggy Genie
+      Environment:
+        Variables:
+          NODE_ENV: production
+          DATABASE_URL: "{{resolve:secretsmanager:twiggy-genie/database-url:SecretString}}"
+          JWT_SECRET: "{{resolve:secretsmanager:twiggy-genie/jwt-secret:SecretString}}"
+          CORS_ORIGIN: !Ref CorsAllowedOrigin
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - secretsmanager:GetSecretValue
+              Resource:
+                - !Ref DatabaseUrlSecretArn
+                - !Ref JwtSecretArn
+            - Effect: Allow
+              Action:
+                - ssm:GetParameter
+              Resource:
+                - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/twiggy-genie/*"
+      Events:
+        McpPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TwiggyMcpHttpApi
+            Path: /mcp
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - apps/lambda-mcp/src/handler.ts
+
+Outputs:
+  McpEndpointUrl:
+    Description: HTTP API Gateway MCP Endpoint
+    Value: !Sub "https://${TwiggyMcpHttpApi}.execute-api.${AWS::Region}.amazonaws.com/${EnvironmentName}/mcp"

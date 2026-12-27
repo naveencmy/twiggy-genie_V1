@@ -613,7 +613,7 @@ export function ChatPane({
                         <FormattedCopy text={msg.content} />
                       </div>
                     ) : msg.isStreaming ? (
-                      <div className="flex items-center gap-3 rounded-2xl border border-[#E7E5E4] bg-white px-4 py-3 shadow-2xs">
+                      <div className="flex items-center gap-3 py-1">
                         <Image
                           src="/genie-loading.gif"
                           alt="Twiggy Genie is preparing your response"
@@ -636,7 +636,7 @@ export function ChatPane({
                     {msg.error && (
                       <div
                         role="status"
-                        className="flex items-center justify-between gap-3 rounded-2xl border border-[#E7E5E4] bg-white px-4 py-3 shadow-2xs"
+                        className="flex items-center justify-between gap-3 py-1"
                       >
                         <div className="flex items-center gap-3">
                           <Image

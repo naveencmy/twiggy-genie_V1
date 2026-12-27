@@ -1,13 +1,21 @@
 {
   "name": "twiggy-genie",
   "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "description": "",
   "main": "index.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "mcp:sam:build": "sam build -t infra/sam/template.yaml",
+    "mcp:sam:local": "sam local start-api -t infra/sam/template.yaml --env-vars infra/sam/env.local.json --port 4001",
+    "mcp:smoke": "node scripts/localstack/smoke.mjs"
   },
   "keywords": [],
   "author": "",

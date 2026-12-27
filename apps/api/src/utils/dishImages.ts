@@ -87,9 +87,15 @@ const DISH_ALIAS_ENTRIES: AliasEntry[] = [
   },
   {
     key: "veg-biryani",
-    aliases: ["veg biryani", "vegetable biryani", "kaju corn pulao", "pulao", "biryani"],
+    aliases: ["veg biryani", "vegetable biryani", "kaju corn pulao", "pulao", "khichdi", "biryani"],
     category: "biryani",
     imageUrl: "/dishes/veg-biryani.webp",
+  },
+  {
+    key: "peanut-chikki",
+    aliases: ["peanut chikki", "chikki", "groundnut chikki", "peanut bar"],
+    category: "snack",
+    imageUrl: "/dishes/peanut-chikki.webp",
   },
   {
     key: "medu-vada",
@@ -141,7 +147,7 @@ const DISH_ALIAS_ENTRIES: AliasEntry[] = [
   },
   {
     key: "paneer-curry",
-    aliases: ["paneer lababdar", "jain paneer lababdar", "paneer butter masala", "kadai paneer", "paneer", "dal makhani", "dal tadka"],
+    aliases: ["paneer lababdar", "jain paneer lababdar", "paneer butter masala", "kadai paneer", "paneer", "dal makhani", "dal tadka", "dal", "chole", "rajma", "sabzi", "korma", "curry", "gravy"],
     category: "north-indian",
     imageUrl: "/dishes/paneer-curry.webp",
   },
@@ -159,7 +165,7 @@ const DISH_ALIAS_ENTRIES: AliasEntry[] = [
   },
   {
     key: "chaat",
-    aliases: ["chaat", "samosa", "kachori", "pani puri", "bhel puri", "papdi chaat"],
+    aliases: ["chaat", "samosa", "kachori", "pani puri", "bhel puri", "papdi chaat", "roti", "naan", "paratha", "parotta", "kulcha", "chapati"],
     category: "starter",
     imageUrl: "/dishes/chaat.webp",
   },

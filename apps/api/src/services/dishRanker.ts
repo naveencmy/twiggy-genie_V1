@@ -1,7 +1,10 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../../../generated/prisma/client.js";
 import type { DualAuthContext } from "../security/agentIamPolicy.js";
-import { assertDietAndAllergenSafe } from "../guardrails/statefulGuard.js";
+import {
+  assertDietAndAllergenSafe,
+  getAllergenExclusionTerms,
+} from "../guardrails/statefulGuard.js";
 import { resolveDishMedia } from "../utils/dishImages.js";
 import { calculateHaversineDistanceKm } from "../utils/eta.js";
 import { completeWithFailover } from "../ai/llmProvider.js";
@@ -27,6 +30,7 @@ export interface ExtractedIntent {
   explicitDiet: "veg" | "egg" | "non-veg" | "vegan" | null;
   cuisine: string | null;
   maxPrice: number | null;
+  isMealQuery: boolean;
   nutritionGoals: NutritionGoal[];
   keywords: string[];
 }
@@ -76,10 +80,12 @@ function getPrisma(): PrismaClient {
 const STOP_WORDS = new Set([
   "find", "show", "give", "want", "with", "anything", "something", "some",
   "please", "under", "below", "above", "around", "near", "best", "good",
-  "safe", "options", "dishes", "dish", "food", "meal", "for", "and",
+  "safe", "options", "option", "dishes", "dish", "food", "meal", "for", "and",
   "the", "any", "can", "you", "get", "me", "in", "low", "high", "rich",
   "calories", "calorie", "kcal", "protein", "carbs", "carbo", "carbohydrate",
   "sugar", "content", "veggies", "veg", "non", "nonveg", "fiber", "fibre",
+  "healthy", "tasty", "delicious", "fresh", "order", "craving", "looking",
+  "free", "without", "bengaluru", "bangalore", "chennai", "coimbatore", "erode", "mumbai",
 ]);
 
 function isSystemProbe(message: string): boolean {
@@ -101,6 +107,7 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
       explicitDiet: null,
       cuisine: null,
       maxPrice: null,
+      isMealQuery: false,
       nutritionGoals: [],
       keywords: [],
     };
@@ -117,6 +124,7 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
       explicitDiet: null,
       cuisine: null,
       maxPrice: null,
+      isMealQuery: false,
       nutritionGoals: [],
       keywords: [],
     };
@@ -147,17 +155,31 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
   const budgetMatch = lower.match(/(?:under|below|max|within|less\s+than)\s*₹?\s*(\d{2,5})/i);
   const maxPrice = budgetMatch ? Number(budgetMatch[1]) : null;
   const nutritionGoals = extractKnowledgeGraphGoals(lower);
+  const isMealQuery =
+    /\b(dinner|lunch|breakfast|meal|meals|thali|supper|brunch)\b/i.test(lower) &&
+    !/\b(dessert|sweet|sweets|snack|snacks|chikki|candy|mithai|ice\s*cream)\b/i.test(lower);
 
-  const keywords = lower
+  const cleanedForKeywords = lower
+    .replace(/\b(?:peanut|peanuts|nut|nuts|dairy|gluten|soy|sesame)[\s-]?free\b/gi, " ")
+    .replace(/\b(?:no|without)\s+(?:peanut|peanuts|nuts|dairy|gluten|soy|sesame)\b/gi, " ");
+
+  const keywords = cleanedForKeywords
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((w) => w.length >= 3 && !STOP_WORDS.has(w));
+    .filter(
+      (w) =>
+        w.length >= 3 &&
+        !/^\d+$/.test(w) &&
+        !STOP_WORDS.has(w) &&
+        !/^(dinner|lunch|breakfast|meal|meals|thali|supper|brunch)$/.test(w)
+    );
 
   return {
     intent,
     explicitDiet,
     cuisine: null,
     maxPrice,
+    isMealQuery,
     nutritionGoals,
     keywords,
   };
@@ -224,13 +246,29 @@ export async function retrieveAndRankDishes(
   dietOverrideNote: string | null;
 }> {
   const prisma = getPrisma();
+  const normalizedUserAllergens = user.allergens.map((a) => a.trim().toLowerCase()).filter(Boolean);
+  const allergenExclusionTerms = getAllergenExclusionTerms(normalizedUserAllergens);
+
+  const notFilters: Array<Record<string, unknown>> = [];
+  if (normalizedUserAllergens.length > 0) {
+    notFilters.push({ allergens: { hasSome: normalizedUserAllergens } });
+  }
+  for (const term of allergenExclusionTerms) {
+    notFilters.push({ name: { contains: term, mode: "insensitive" } });
+    notFilters.push({ tags: { has: term } });
+  }
 
   const whereClause: Record<string, unknown> = {
     restaurant: {
       city: { equals: user.city, mode: "insensitive" },
       is_open: true,
     },
+    ...(notFilters.length > 0 ? { NOT: notFilters } : {}),
   };
+
+  if (extracted.isMealQuery) {
+    whereClause.category = { notIn: ["dessert", "beverage"] };
+  }
 
   if (typeof extracted.maxPrice === "number" && extracted.maxPrice > 0) {
     whereClause.price = { lte: extracted.maxPrice };
@@ -260,8 +298,28 @@ export async function retrieveAndRankDishes(
   const scored: RankedDish[] = [];
 
   for (const d of candidates) {
-    // Hard Allergen Gate — NEVER overridden
+    // Hard Allergen Gate on allergens[], name, and tags — NEVER overridden
     if (d.allergens.some((a) => userAllergens.has(a.toLowerCase()))) {
+      continue;
+    }
+    if (allergenExclusionTerms.length > 0) {
+      const nameAndTags = `${d.name} ${d.tags.join(" ")}`.toLowerCase();
+      const hitsAllergenTerm = allergenExclusionTerms.some((term) => {
+        const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const pos = new RegExp(`\\b${escaped}\\b(?!\\s*-?\\s*free)`, "i");
+        const neg = new RegExp(`\\b(?:no|without|free\\s+of)\\s+${escaped}\\b`, "i");
+        return pos.test(nameAndTags) && !neg.test(nameAndTags);
+      });
+      if (hitsAllergenTerm) continue;
+    }
+
+    // Filter out snack / confectionery / sweet items on meal queries (dinner, lunch, breakfast)
+    if (
+      extracted.isMealQuery &&
+      /\b(chikki|candy|burfi|barfi|laddu|ladoo|jalebi|halwa|gulab\s*jamun|rasmalai|kheer|payasam|mysore\s*pak|confectionery|chocolate|ice\s*cream)\b/i.test(
+        `${d.name} ${d.tags.join(" ")}`
+      )
+    ) {
       continue;
     }
 
@@ -297,6 +355,13 @@ export async function retrieveAndRankDishes(
     }
     if (extracted.keywords.length > 0 && relevanceScore === 0 && extracted.nutritionGoals.length === 0) {
       continue;
+    }
+    if (extracted.isMealQuery) {
+      const mealMainCats = new Set([
+        "paneer", "north-indian", "dal-lentils", "rice", "chicken", "seafood", "egg", "bowl", "veggie", "indian",
+      ]);
+      if (mealMainCats.has(d.category)) relevanceScore += 12;
+      else if (d.category === "tiffin") relevanceScore = Math.max(0, relevanceScore - 4);
     }
     relevanceScore = Math.min(25, relevanceScore);
 
@@ -367,15 +432,37 @@ export async function retrieveAndRankDishes(
 
   scored.sort((a, b) => b.score - a.score || b.rating - a.rating);
 
-  const seen = new Set<string>();
+  const seenPerKitchen = new Set<string>();
+  const nameDiversityCounts = new Map<string, number>();
   const top8: RankedDish[] = [];
   for (const dish of scored) {
-    const key = `${dish.restaurantId}:${dish.name.trim().toLowerCase()}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const normName = dish.name.trim().toLowerCase().replace(/\s+/g, " ");
+    const servingKey = dish.portion.trim().toLowerCase();
+    const kitchenKey = `${dish.restaurantId}:${normName}:${servingKey}`;
+    if (seenPerKitchen.has(kitchenKey)) continue;
+
+    // Cap identical dish names across different kitchens to 2 so grids stay diverse
+    const countForName = nameDiversityCounts.get(normName) ?? 0;
+    if (countForName >= 2) continue;
+
+    seenPerKitchen.add(kitchenKey);
+    nameDiversityCounts.set(normName, countForName + 1);
     top8.push(dish);
     if (top8.length >= 8) break;
   }
+
+  console.info(
+    JSON.stringify({
+      event: "dish_ranker_diagnostics",
+      city: user.city,
+      explicitDiet: extracted.explicitDiet ?? user.diet,
+      maxPrice: extracted.maxPrice,
+      keywords: extracted.keywords,
+      sqlCandidates: candidates.length,
+      afterAllergenAndKeywordScore: scored.length,
+      returnedCount: top8.length,
+    })
+  );
 
   const dietOverrideNote =
     extracted.explicitDiet &&

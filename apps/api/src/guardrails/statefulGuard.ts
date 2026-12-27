@@ -51,6 +51,35 @@ function normalizeTag(value: string): string {
   return value.trim().toLowerCase();
 }
 
+const ALLERGEN_SYNONYMS: Record<string, string[]> = {
+  peanut: ["peanut", "peanuts", "groundnut", "moongphali", "chikki"],
+  peanuts: ["peanut", "peanuts", "groundnut", "moongphali", "chikki"],
+  tree_nut: ["cashew", "kaju", "almond", "badam", "walnut", "pistachio", "pista"],
+  tree_nuts: ["cashew", "kaju", "almond", "badam", "walnut", "pistachio", "pista"],
+  dairy: ["dairy", "milk", "paneer", "ghee", "butter", "cream", "malai", "cheese", "curd", "lassi", "rasmalai", "kheer"],
+  gluten: ["gluten", "wheat", "naan", "roti", "paratha", "parotta", "kulcha", "puri", "bhatura"],
+  sesame: ["sesame", "til", "tahini"],
+  soy: ["soy", "soya", "tofu"],
+  shellfish: ["prawn", "prawns", "shrimp", "crab", "lobster", "shellfish"],
+  fish: ["fish", "salmon", "tuna", "pomfret", "surmai"],
+  egg: ["egg", "eggs", "omelette", "anda", "bhurji"],
+};
+
+export function getAllergenExclusionTerms(allergens: string[]): string[] {
+  const terms = new Set<string>();
+  for (const raw of allergens) {
+    const norm = normalizeTag(raw).replace(/\s+/g, "_");
+    if (!norm) continue;
+    terms.add(norm);
+    terms.add(norm.replace(/_/g, " "));
+    const syns = ALLERGEN_SYNONYMS[norm];
+    if (syns) {
+      for (const s of syns) terms.add(s);
+    }
+  }
+  return Array.from(terms);
+}
+
 /**
  * Deterministic code-level dietary & allergen guardrail.
  * Never relies on LLM prompt compliance.
@@ -61,8 +90,23 @@ export function assertDietAndAllergenSafe(
 ): DietAllergenCheckResult {
   const userAllergens = new Set(user.allergens.map(normalizeTag).filter(Boolean));
   const dishAllergens = dish.allergens.map(normalizeTag).filter(Boolean);
+  const dishNameLower = dish.name.toLowerCase();
 
   const matchedAllergens = dishAllergens.filter((a) => userAllergens.has(a));
+  if (matchedAllergens.length === 0 && userAllergens.size > 0) {
+    const exclusionTerms = getAllergenExclusionTerms(Array.from(userAllergens));
+    const nameMatch = exclusionTerms.find((term) => {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      // Ignore negative claims like "peanut-free" or "no peanut"
+      const positiveRe = new RegExp(`\\b${escaped}\\b(?!\\s*-?\\s*free)`, "i");
+      const negativeRe = new RegExp(`\\b(?:no|without|free\\s+of)\\s+${escaped}\\b`, "i");
+      return positiveRe.test(dishNameLower) && !negativeRe.test(dishNameLower);
+    });
+    if (nameMatch) {
+      matchedAllergens.push(nameMatch);
+    }
+  }
+
   if (matchedAllergens.length > 0) {
     return {
       ok: false,

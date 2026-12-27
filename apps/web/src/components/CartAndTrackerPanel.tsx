@@ -199,9 +199,23 @@ export function CartAndTrackerPanel({
   }, [cart]);
 
   const exceedsBudget = typeof userBudget === "number" && Boolean(cart && cart.total > userBudget);
-  const dietLabel = userDiet
-    ? userDiet.charAt(0).toUpperCase() + userDiet.slice(1)
-    : null;
+  const cartItemsList = cart?.items ?? [];
+  const dietLabel = React.useMemo(() => {
+    if (cartItemsList.length === 0) {
+      return userDiet ? userDiet.charAt(0).toUpperCase() + userDiet.slice(1) : null;
+    }
+    if (cartItemsList.every((i) => i.jainFriendly)) return "Jain Safe";
+    if (cartItemsList.every((i) => i.vegType === "veg")) return "Pure Veg";
+    if (cartItemsList.some((i) => i.vegType === "nonveg")) return "Non-Veg";
+    return "Eggetarian";
+  }, [cartItemsList, userDiet]);
+  const hasCartAllergenConflict = React.useMemo(() => {
+    if (!cart) return false;
+    if (!cart.allergenSafetyVerified) return true;
+    if (userAllergens.length === 0) return false;
+    const blocked = new Set(userAllergens.map((a) => a.toLowerCase()));
+    return cart.items.some((ci) => ci.allergens.some((a) => blocked.has(a.toLowerCase())));
+  }, [cart, userAllergens]);
   const allergenSummary =
     userAllergens.length > 0
       ? `No ${userAllergens.map((a) => a.replace(/_/g, " ")).join(", ")}`
@@ -388,14 +402,14 @@ export function CartAndTrackerPanel({
             <div className="space-y-1.5">
               <div
                 className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${
-                  cart.allergenSafetyVerified
+                  !hasCartAllergenConflict
                     ? "bg-[#F0FDF4] text-[#15803D]"
                     : "bg-[#FEF2F2] text-[#DC2626]"
                 }`}
               >
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>
-                  {cart.allergenSafetyVerified
+                  {!hasCartAllergenConflict
                     ? [
                         `All ${totalCount} ${totalCount === 1 ? "item" : "items"} safe`,
                         dietLabel,

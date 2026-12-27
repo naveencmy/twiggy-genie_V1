@@ -144,9 +144,14 @@ chatRouter.post(
 
     try {
       let streamBuffer = "";
+      const idempotencyKey =
+        typeof req.headers["idempotency-key"] === "string"
+          ? req.headers["idempotency-key"]
+          : undefined;
       const result = await runGenieAgentTurn({
         auth,
         userMessage: parsed.data.message,
+        idempotencyKey,
         onEvent: (event) => {
           if (event.type === "tool_call") {
             const cleanSummary = sanitizeAssistantOutput(event.summary);
