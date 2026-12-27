@@ -24,11 +24,11 @@ jobs:
           cache: "npm"
 
       - name: Install root dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund
 
       - name: Install web dependencies
         working-directory: apps/web
-        run: npm ci
+        run: npm ci --no-audit --no-fund
 
       - name: Generate Prisma Client
         run: npm run db:generate
