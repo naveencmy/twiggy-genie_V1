@@ -33,7 +33,22 @@ applications:
 - Allow headers: `Authorization`, `Content-Type`, `Idempotency-Key`, `X-Request-Id`.
 - All `/mcp` requests require `Authorization: Bearer <jwt | tg_mcp_...>`.
 
-## 3. SAM CLI & LocalStack Commands
+## 3. AWS SSM Parameter Store Setup (`staging` / `prod`)
+Create encrypted `SecureString` parameters (standard tier, free up to 10,000 parameters) once per environment:
+
+```bash
+STAGE=prod
+aws ssm put-parameter --name "/twiggy-genie/${STAGE}/DATABASE_URL" --type SecureString --value "<neon-postgres-url>" --overwrite
+aws ssm put-parameter --name "/twiggy-genie/${STAGE}/JWT_SECRET"   --type SecureString --value "<strong-jwt-secret>" --overwrite
+aws ssm put-parameter --name "/twiggy-genie/${STAGE}/GROQ_API_KEY" --type SecureString --value "<groq-api-key>" --overwrite
+```
+
+For LocalStack development (`http://localhost:4566`):
+```powershell
+./scripts/localstack/init-ssm.ps1
+```
+
+## 4. SAM CLI & LocalStack Commands
 ```bash
 npm run mcp:sam:build
 npm run mcp:sam:local

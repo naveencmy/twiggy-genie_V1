@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { GetParametersCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { createMcpCore } from "../../../packages/mcp-core/src/index.js";
 import { createPrismaMcpDeps } from "../../api/src/mcp/prismaMcpAdapter.js";
 
@@ -21,8 +22,87 @@ export interface ApiGatewayV2Result {
   body: string;
 }
 
-const mcpDeps = createPrismaMcpDeps();
-const mcpCore = createMcpCore(mcpDeps);
+let ssmHydrated = false;
+let ssmClientInstance: SSMClient | null = null;
+let cachedDeps: ReturnType<typeof createPrismaMcpDeps> | null = null;
+let cachedCore: ReturnType<typeof createMcpCore> | null = null;
+
+function getSsmClient(): SSMClient {
+  if (ssmClientInstance) return ssmClientInstance;
+  const endpoint = process.env.AWS_ENDPOINT_URL?.trim();
+  ssmClientInstance = new SSMClient({
+    region: process.env.AWS_REGION || "ap-south-1",
+    ...(endpoint ? { endpoint } : {}),
+  });
+  return ssmClientInstance;
+}
+
+/**
+ * Cold-start SSM Parameter Store loader with in-memory caching.
+ * Skips SSM network call if DATABASE_URL and JWT_SECRET are already set in env.
+ * Never logs decrypted parameter values.
+ */
+async function ensureSsmSecretsLoaded(requestId: string): Promise<void> {
+  if (ssmHydrated) return;
+
+  if (process.env.DATABASE_URL && process.env.JWT_SECRET) {
+    ssmHydrated = true;
+    return;
+  }
+
+  const prefix = (process.env.SSM_PREFIX || "/twiggy-genie/dev").replace(/\/$/, "");
+  const dbParam = process.env.DATABASE_URL_PARAM || `${prefix}/DATABASE_URL`;
+  const jwtParam = process.env.JWT_SECRET_PARAM || `${prefix}/JWT_SECRET`;
+  const llmParam = process.env.LLM_API_KEY_PARAM || `${prefix}/GROQ_API_KEY`;
+
+  const paramNames = [dbParam, jwtParam, llmParam].filter(Boolean);
+  const res = await getSsmClient().send(
+    new GetParametersCommand({
+      Names: paramNames,
+      WithDecryption: true,
+    })
+  );
+
+  const byName = new Map<string, string>();
+  for (const p of res.Parameters ?? []) {
+    if (p.Name && p.Value) {
+      byName.set(p.Name, p.Value);
+    }
+  }
+
+  if (!process.env.DATABASE_URL && byName.has(dbParam)) {
+    process.env.DATABASE_URL = byName.get(dbParam);
+  }
+  if (!process.env.JWT_SECRET && byName.has(jwtParam)) {
+    process.env.JWT_SECRET = byName.get(jwtParam);
+  }
+  if (!process.env.GROQ_API_KEY && byName.has(llmParam)) {
+    process.env.GROQ_API_KEY = byName.get(llmParam);
+  }
+
+  if (!process.env.DATABASE_URL || !process.env.JWT_SECRET) {
+    const missing = res.InvalidParameters ?? [];
+    console.error(
+      JSON.stringify({
+        service: "lambda-mcp",
+        requestId,
+        event: "ssm_missing_parameters",
+        missingParams: missing,
+      })
+    );
+    throw new Error("SSM_CONFIGURATION_INCOMPLETE");
+  }
+
+  ssmHydrated = true;
+}
+
+function getMcpRuntime() {
+  if (!cachedDeps || !cachedCore) {
+    cachedDeps = createPrismaMcpDeps();
+    cachedCore = createMcpCore(cachedDeps);
+  }
+  return { mcpDeps: cachedDeps, mcpCore: cachedCore };
+}
 
 function getHeader(
   headers: Record<string, string | undefined> | undefined,
@@ -48,11 +128,16 @@ export async function handler(event: ApiGatewayV2Event): Promise<ApiGatewayV2Res
   };
 
   try {
+    await ensureSsmSecretsLoaded(requestId);
+    const { mcpDeps, mcpCore } = getMcpRuntime();
+
     const authHeader = getHeader(event.headers, "authorization");
     const authCtx = await mcpDeps.auth.verifyBearerToken(authHeader);
 
     if (!authCtx) {
-      console.warn(JSON.stringify({ service: "lambda-mcp", requestId, status: 401, reason: "unauthorized" }));
+      console.warn(
+        JSON.stringify({ service: "lambda-mcp", requestId, status: 401, reason: "unauthorized" })
+      );
       return {
         statusCode: 401,
         headers: jsonHeaders,

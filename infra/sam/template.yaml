@@ -1,6 +1,6 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: Twiggy Genie Stateless MCP Lambda + HTTP API Gateway
+Description: Twiggy Genie Stateless MCP Lambda + HTTP API Gateway (SSM Parameter Store)
 
 Globals:
   Function:
@@ -14,15 +14,12 @@ Parameters:
   EnvironmentName:
     Type: String
     Default: dev
-  DatabaseUrlSecretArn:
-    Type: String
-    Default: arn:aws:secretsmanager:ap-south-1:000000000000:secret:twiggy-genie/database-url
-  JwtSecretArn:
-    Type: String
-    Default: arn:aws:secretsmanager:ap-south-1:000000000000:secret:twiggy-genie/jwt-secret
   CorsAllowedOrigin:
     Type: String
     Default: https://main.amplifyapp.com
+  AwsEndpointUrl:
+    Type: String
+    Default: ""
 
 Resources:
   TwiggyMcpHttpApi:
@@ -52,23 +49,22 @@ Resources:
       Environment:
         Variables:
           NODE_ENV: production
-          DATABASE_URL: "{{resolve:secretsmanager:twiggy-genie/database-url:SecretString}}"
-          JWT_SECRET: "{{resolve:secretsmanager:twiggy-genie/jwt-secret:SecretString}}"
+          SSM_PREFIX: !Sub "/twiggy-genie/${EnvironmentName}"
+          DATABASE_URL_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/DATABASE_URL"
+          JWT_SECRET_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/JWT_SECRET"
+          LLM_API_KEY_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/GROQ_API_KEY"
+          AWS_ENDPOINT_URL: !Ref AwsEndpointUrl
           CORS_ORIGIN: !Ref CorsAllowedOrigin
       Policies:
         - Version: "2012-10-17"
           Statement:
             - Effect: Allow
               Action:
-                - secretsmanager:GetSecretValue
-              Resource:
-                - !Ref DatabaseUrlSecretArn
-                - !Ref JwtSecretArn
-            - Effect: Allow
-              Action:
                 - ssm:GetParameter
+                - ssm:GetParameters
+                - ssm:GetParametersByPath
               Resource:
-                - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/twiggy-genie/*"
+                - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/twiggy-genie/${EnvironmentName}/*"
       Events:
         McpPost:
           Type: HttpApi

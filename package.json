@@ -29,6 +29,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@aws-sdk/client-ssm": "^3.1197.0",
     "@codegenie/serverless-express": "^4.17.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@prisma/adapter-pg": "^7.10.1",
