@@ -36,8 +36,60 @@ Resources:
           - Idempotency-Key
           - X-Request-Id
         AllowMethods:
+          - GET
           - POST
+          - PUT
+          - PATCH
+          - DELETE
           - OPTIONS
+
+  TwiggyApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Sub "twiggy-genie-api-${EnvironmentName}"
+      CodeUri: ../../
+      Handler: apps/api/src/lambda.handler
+      Description: Express API, Google OAuth, and Chat SSE Lambda for Twiggy Genie
+      Environment:
+        Variables:
+          NODE_ENV: production
+          SSM_PREFIX: !Sub "/twiggy-genie/${EnvironmentName}"
+          DATABASE_URL_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/DATABASE_URL"
+          JWT_SECRET_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/JWT_SECRET"
+          LLM_API_KEY_PARAM: !Sub "/twiggy-genie/${EnvironmentName}/GROQ_API_KEY"
+          AWS_ENDPOINT_URL: !Ref AwsEndpointUrl
+          CORS_ORIGIN: !Ref CorsAllowedOrigin
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - ssm:GetParameter
+                - ssm:GetParameters
+                - ssm:GetParametersByPath
+              Resource:
+                - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/twiggy-genie/${EnvironmentName}/*"
+      Events:
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TwiggyMcpHttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+        HealthGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref TwiggyMcpHttpApi
+            Path: /health
+            Method: GET
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - apps/api/src/lambda.ts
 
   TwiggyMcpFunction:
     Type: AWS::Serverless::Function

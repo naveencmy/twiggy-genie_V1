@@ -18,4 +18,22 @@ Target = "es2022"
 Sourcemap = true
 EntryPoints = ["apps/lambda-mcp/src/handler.ts"]
 
+[function_build_definitions.705ce348-02ae-48fe-a81b-d6f163079e56]
+codeuri = "E:\\Projects\\Products\\twiggy-genie"
+runtime = "nodejs24.x"
+architecture = "x86_64"
+handler = "apps/api/src/lambda.handler"
+manifest_hash = ""
+packagetype = "Zip"
+functions = ["TwiggyApiFunction"]
+
+[function_build_definitions.705ce348-02ae-48fe-a81b-d6f163079e56.metadata]
+BuildMethod = "esbuild"
+
+[function_build_definitions.705ce348-02ae-48fe-a81b-d6f163079e56.metadata.BuildProperties]
+Minify = true
+Target = "es2022"
+Sourcemap = true
+EntryPoints = ["apps/api/src/lambda.ts"]
+
 [layer_build_definitions]

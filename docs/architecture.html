@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Twiggy Genie — Production AWS &amp; Agentic MCP Architecture</title>
+  <style>
+    :root {
+      --paper: #faf8f5;
+      --paper-2: #f2ede5;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --soft: #64605b;
+      --rule: rgba(28, 25, 23, 0.14);
+      --accent: #c2410c;
+      --accent-tint: rgba(194, 65, 12, 0.08);
+      --link: #2e5aa8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 28px 24px 40px;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+    }
+    .page {
+      max-width: 1240px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 18px;
+    }
+    .eyebrow {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--accent);
+      margin: 0 0 6px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: -0.02em;
+      font-weight: 700;
+    }
+    .subtitle {
+      margin: 4px 0 0;
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .filter-btn {
+      appearance: none;
+      border: 1px solid var(--rule);
+      background: #ffffff;
+      color: var(--ink);
+      padding: 7px 13px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+    }
+    .filter-btn:hover {
+      border-color: var(--accent);
+    }
+    .filter-btn[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+    .canvas-wrap {
+      background: var(--paper-2);
+      border: 1px solid var(--rule);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .flow-dim {
+      opacity: 0.18;
+      transition: opacity 180ms ease;
+    }
+    .flow-active {
+      opacity: 1;
+      transition: opacity 180ms ease;
+    }
+    .meta-strip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--rule);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .stack-badges {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .stack-badges img {
+      height: 24px;
+      width: auto;
+    }
+    .mono {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <div>
+        <p class="eyebrow">TWIGGY GENIE · SYSTEM ARCHITECTURE</p>
+        <h1>Serverless AWS + Agentic MCP &amp; 4-Stage RAG Topology</h1>
+        <p class="subtitle">
+          Warm Editorial Bistro · Production topology across AWS Amplify, API Gateway, Lambda (Node 24), SSM, Groq/Cloudflare AI, and Neon Postgres.
+        </p>
+      </div>
+    </header>
+
+    <div class="canvas-wrap">
+      <svg viewBox="0 0 1160 620" width="1160" height="620" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="arch-title arch-desc">
+        <title id="arch-title">Twiggy Genie Production AWS and Agentic MCP Architecture</title>
+        <desc id="arch-desc">Three-zone system architecture showing AWS Amplify and external AI clients connecting through Amazon API Gateway to TwiggyApiFunction, TwiggyMcpFunction, MCP Core, Google OAuth, Groq and Cloudflare LLM failover, AWS SSM Parameter Store, and Neon PostgreSQL.</desc>
+        <defs>
+          <marker id="arrow-link" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2e5aa8"/>
+          </marker>
+          <marker id="arrow-ink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#57534e"/>
+          </marker>
+          <marker id="arrow-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#c2410c"/>
+          </marker>
+        </defs>
+
+        <!-- Canvas Paper -->
+        <rect x="0" y="0" width="1160" height="620" rx="8" fill="#faf8f5"/>
+
+        <!-- ZONES (drawn before connectors & nodes) -->
+        <!-- Zone 1: Client & Edge -->
+        <rect x="24" y="28" width="236" height="564" rx="8" fill="rgba(28,25,23,0.02)" stroke="rgba(28,25,23,0.12)" stroke-width="0.9"/>
+        <rect x="40" y="20" width="128" height="14" rx="2" fill="#faf8f5"/>
+        <text x="104" y="30" fill="#64605b" font-size="8.5" font-weight="600" font-family="JetBrains Mono, monospace" text-anchor="middle" letter-spacing="0.14em">CLIENT &amp; EDGE</text>
+
+        <!-- Zone 2: AWS Serverless & Agent Runtime -->
+        <rect x="296" y="28" width="528" height="564" rx="8" fill="rgba(28,25,23,0.02)" stroke="rgba(28,25,23,0.12)" stroke-width="0.9"/>
+        <rect x="312" y="20" width="252" height="14" rx="2" fill="#faf8f5"/>
+        <text x="438" y="30" fill="#64605b" font-size="8.5" font-weight="600" font-family="JetBrains Mono, monospace" text-anchor="middle" letter-spacing="0.14em">AWS SERVERLESS &amp; MCP RUNTIME</text>
+
+        <!-- Zone 3: Data, Auth & AI Providers -->
+        <rect x="860" y="28" width="276" height="564" rx="8" fill="rgba(28,25,23,0.02)" stroke="rgba(28,25,23,0.12)" stroke-width="0.9"/>
+        <rect x="876" y="20" width="204" height="14" rx="2" fill="#faf8f5"/>
+        <text x="978" y="30" fill="#64605b" font-size="8.5" font-weight="600" font-family="JetBrains Mono, monospace" text-anchor="middle" letter-spacing="0.14em">DATA, SECRETS &amp; AI</text>
+
+        <!-- CONNECTORS (orthogonal r=8, drawn behind nodes) -->
+        <!-- 1. Amplify -> API Gateway (y=128) -->
+        <path class="flow-edge" data-flows="rag security" d="M 240,128 H 320" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <rect class="flow-edge" data-flows="rag security" x="252" y="113" width="58" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="rag security" x="281" y="122" fill="#2e5aa8" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">HTTPS/SSE</text>
+
+        <!-- 2. External AI Clients -> API Gateway (from (240,390) to (320,164)) -->
+        <path class="flow-edge" data-flows="mcp" d="M 240,390 H 272 Q 280,390 280,382 V 172 Q 280,164 288,164 H 320" fill="none" stroke="#c2410c" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect class="flow-edge" data-flows="mcp" x="244" y="268" width="72" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="mcp" x="280" y="277" fill="#c2410c" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">tg_mcp_ key</text>
+
+        <!-- 3. API Gateway -> TwiggyApiFunction (/api/{proxy+}) -->
+        <path class="flow-edge" data-flows="rag security" d="M 524,126 H 552 Q 560,126 560,134 V 134 Q 560,142 568,142 H 584" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <rect class="flow-edge" data-flows="rag security" x="526" y="108" width="58" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="rag security" x="555" y="117" fill="#2e5aa8" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">/api/*</text>
+
+        <!-- 4. API Gateway -> TwiggyMcpFunction (POST /mcp) -->
+        <path class="flow-edge" data-flows="mcp" d="M 524,164 H 552 Q 560,164 560,172 V 280 Q 560,288 568,288 H 584" fill="none" stroke="#c2410c" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <rect class="flow-edge" data-flows="mcp" x="530" y="218" width="60" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="mcp" x="560" y="227" fill="#c2410c" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">POST /mcp</text>
+
+        <!-- 5. TwiggyApiFunction -> MCP Core (routed left of TwiggyMcpFunction at x=570) -->
+        <path class="flow-edge" data-flows="rag mcp" d="M 584,184 H 576 Q 570,184 570,190 V 448 Q 570,454 576,454 H 584" fill="none" stroke="#57534e" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-ink)"/>
+
+        <!-- 6. TwiggyMcpFunction -> MCP Core (vertical down x=664, y=352 -> y=428) -->
+        <line class="flow-edge" data-flows="mcp" x1="664" y1="352" x2="664" y2="428" stroke="#c2410c" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- 7. TwiggyApiFunction -> Google OAuth (from (804,116) to (884,116)) -->
+        <line class="flow-edge" data-flows="security" x1="804" y1="116" x2="884" y2="116" stroke="#2e5aa8" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrow-link)"/>
+        <rect class="flow-edge" data-flows="security" x="816" y="101" width="54" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="security" x="843" y="110" fill="#2e5aa8" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">OAuth 302</text>
+
+        <!-- 8. TwiggyApiFunction -> Groq / Cloudflare AI (from (804,164) to (884,252)) -->
+        <path class="flow-edge" data-flows="rag" d="M 804,164 H 836 Q 844,164 844,172 V 244 Q 844,252 852,252 H 884" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#arrow-link)"/>
+        <rect class="flow-edge" data-flows="rag" x="814" y="200" width="60" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="rag" x="844" y="209" fill="#2e5aa8" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">Top 8 RAG</text>
+
+        <!-- 9. TwiggyMcpFunction -> SSM Parameter Store (from (804,310) to (884,386)) -->
+        <path class="flow-edge" data-flows="security mcp" d="M 804,310 H 836 Q 844,310 844,318 V 378 Q 844,386 852,386 H 884" fill="none" stroke="#57534e" stroke-width="1.1" stroke-dasharray="4,3" marker-end="url(#arrow-ink)"/>
+        <rect class="flow-edge" data-flows="security mcp" x="812" y="342" width="64" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="security mcp" x="844" y="351" fill="#57534e" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">SecureStr</text>
+
+        <!-- 10. MCP Core -> Neon Postgres (from (804,492) to (884,518)) -->
+        <path class="flow-edge" data-flows="rag mcp security" d="M 804,492 H 836 Q 844,492 844,500 V 510 Q 844,518 852,518 H 884" fill="none" stroke="#c2410c" stroke-width="1.5" marker-end="url(#arrow-accent)"/>
+        <rect class="flow-edge" data-flows="rag mcp security" x="812" y="498" width="64" height="12" rx="2" fill="#faf8f5"/>
+        <text class="flow-edge" data-flows="rag mcp security" x="844" y="507" fill="#c2410c" font-size="8.5" font-family="JetBrains Mono, monospace" text-anchor="middle">Prisma 7</text>
+
+        <!-- NODES -->
+        <!-- Node 1: AWS Amplify / Next.js Web -->
+        <g class="flow-node" data-flows="rag security">
+          <rect x="44" y="72" width="196" height="112" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <!-- Official AWS Amplify-style mark -->
+          <rect x="58" y="86" width="28" height="28" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1"/>
+          <path d="M 65 107 L 72 93 L 79 107 M 68 103 H 76" fill="none" stroke="#c2410c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="96" y="99" fill="#1c1917" font-size="12.5" font-weight="700">AWS Amplify</text>
+          <text x="96" y="113" fill="#57534e" font-size="10.5">Next.js · Tailwind</text>
+          <text x="58" y="138" fill="#57534e" font-size="10">• h-dvh Concierge &amp; Voice UI</text>
+          <text x="58" y="154" fill="#57534e" font-size="10">• Two-row PromptSuggestions</text>
+          <text x="58" y="170" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">/sign-in · /profile · /</text>
+        </g>
+
+        <!-- Node 2: External AI Clients -->
+        <g class="flow-node" data-flows="mcp">
+          <rect x="44" y="340" width="196" height="100" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <rect x="58" y="354" width="28" height="28" rx="6" fill="#f2ede5" stroke="#57534e" stroke-width="1"/>
+          <circle cx="72" cy="368" r="6" fill="none" stroke="#1c1917" stroke-width="1.5"/>
+          <path d="M 72 359 V 362 M 72 374 V 377 M 63 368 H 66 M 78 368 H 81" stroke="#1c1917" stroke-width="1.5" stroke-linecap="round"/>
+          <text x="96" y="367" fill="#1c1917" font-size="12.5" font-weight="700">AI Clients</text>
+          <text x="96" y="381" fill="#57534e" font-size="10.5">Gemini · Cursor</text>
+          <text x="58" y="405" fill="#57534e" font-size="10">• Bearer tg_mcp_... auth</text>
+          <text x="58" y="421" fill="#57534e" font-size="10">• JSON-RPC 2.0 / Streamable</text>
+        </g>
+
+        <!-- Node 3 (Focal 1): Amazon API Gateway -->
+        <g class="flow-node" data-flows="rag mcp security">
+          <rect x="320" y="76" width="204" height="118" rx="8" fill="rgba(194,65,12,0.08)" stroke="#c2410c" stroke-width="1.5"/>
+          <!-- Official AWS API Gateway-style mark -->
+          <rect x="334" y="90" width="28" height="28" rx="6" fill="#c2410c"/>
+          <path d="M 341 98 L 348 104 L 341 110 M 355 98 L 348 104 L 355 110" fill="none" stroke="#ffffff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="372" y="103" fill="#1c1917" font-size="12.5" font-weight="700">API Gateway v2</text>
+          <text x="372" y="117" fill="#c2410c" font-size="10.5" font-weight="600">HTTP API · ap-south-1</text>
+          <text x="334" y="142" fill="#1c1917" font-size="10">• Stage: /prod + CORS policy</text>
+          <text x="334" y="158" fill="#1c1917" font-size="10">• Routes: /api/*, /health, /mcp</text>
+          <text x="334" y="176" fill="#57534e" font-size="9.5" font-family="JetBrains Mono, monospace">a34vt0i716...amazonaws.com</text>
+        </g>
+
+        <!-- Node 4: TwiggyApiFunction (Lambda) -->
+        <g class="flow-node" data-flows="rag security">
+          <rect x="584" y="76" width="220" height="126" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <!-- AWS Lambda-style mark -->
+          <rect x="598" y="90" width="28" height="28" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1"/>
+          <path d="M 606 111 L 612 97 L 618 111 M 609 105 L 612 97" fill="none" stroke="#c2410c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="636" y="103" fill="#1c1917" font-size="12.5" font-weight="700">TwiggyApiFunction</text>
+          <text x="636" y="117" fill="#57534e" font-size="10.5">Lambda · nodejs24.x</text>
+          <text x="598" y="142" fill="#57534e" font-size="10">• Express 5 + Stage Strip</text>
+          <text x="598" y="158" fill="#57534e" font-size="10">• 4-Stage RAG Dish Ranker</text>
+          <text x="598" y="174" fill="#57534e" font-size="10">• Google OAuth + Cart/Orders</text>
+          <text x="598" y="190" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">apps/api/src/lambda.ts</text>
+        </g>
+
+        <!-- Node 5: TwiggyMcpFunction (Lambda) -->
+        <g class="flow-node" data-flows="mcp">
+          <rect x="584" y="242" width="220" height="110" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <rect x="598" y="256" width="28" height="28" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="1"/>
+          <path d="M 606 277 L 612 263 L 618 277" fill="none" stroke="#c2410c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          <text x="636" y="269" fill="#1c1917" font-size="12.5" font-weight="700">TwiggyMcpFunction</text>
+          <text x="636" y="283" fill="#57534e" font-size="10.5">Stateless MCP · nodejs24.x</text>
+          <text x="598" y="308" fill="#57534e" font-size="10">• SHA-256 tg_mcp_ + JWT Auth</text>
+          <text x="598" y="324" fill="#57534e" font-size="10">• X-Request-Id + Idempotency</text>
+          <text x="598" y="340" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">apps/lambda-mcp/src/handler.ts</text>
+        </g>
+
+        <!-- Node 6 (Focal 2): @twiggy-genie/mcp-core -->
+        <g class="flow-node" data-flows="rag mcp">
+          <rect x="584" y="428" width="220" height="126" rx="8" fill="rgba(194,65,12,0.08)" stroke="#c2410c" stroke-width="1.5"/>
+          <rect x="598" y="442" width="28" height="28" rx="6" fill="#c2410c"/>
+          <rect x="605" y="449" width="14" height="14" rx="2" fill="none" stroke="#ffffff" stroke-width="1.6"/>
+          <text x="636" y="455" fill="#1c1917" font-size="12.5" font-weight="700">MCP Core Domain</text>
+          <text x="636" y="469" fill="#c2410c" font-size="10.5" font-weight="600">packages/mcp-core</text>
+          <text x="598" y="494" fill="#1c1917" font-size="10">• 8 Zod-typed MCP Tools</text>
+          <text x="598" y="510" fill="#1c1917" font-size="10">• Hard Allergen &amp; Diet Gates</text>
+          <text x="598" y="526" fill="#1c1917" font-size="10">• OrderConfirmation + 4-Pt Refund</text>
+          <text x="598" y="542" fill="#57534e" font-size="9.5" font-family="JetBrains Mono, monospace">DbPort · AuthPort · IdempotencyPort</text>
+        </g>
+
+        <!-- Node 7: Google OAuth 2.0 -->
+        <g class="flow-node" data-flows="security">
+          <rect x="884" y="72" width="228" height="90" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <text x="900" y="98" fill="#1c1917" font-size="12.5" font-weight="700">Google OAuth 2.0</text>
+          <text x="900" y="114" fill="#57534e" font-size="10">• CSRF State + ID Token Verify</text>
+          <text x="900" y="130" fill="#57534e" font-size="10">• First-time /onboarding handoff</text>
+          <text x="900" y="148" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">/api/auth/google/callback</text>
+        </g>
+
+        <!-- Node 8: Groq & Cloudflare LLM Failover -->
+        <g class="flow-node" data-flows="rag">
+          <rect x="884" y="198" width="228" height="106" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <text x="900" y="224" fill="#1c1917" font-size="12.5" font-weight="700">Multi-Provider LLM</text>
+          <text x="900" y="240" fill="#57534e" font-size="10">1. Groq: openai/gpt-oss-120b</text>
+          <text x="900" y="256" fill="#57534e" font-size="10">2. Fallback: Cloudflare AI</text>
+          <text x="900" y="272" fill="#57534e" font-size="10">• 429 Cooldown + Top-8 Grounding</text>
+          <text x="900" y="290" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">llmProvider.ts · dishRanker.ts</text>
+        </g>
+
+        <!-- Node 9: AWS SSM Parameter Store -->
+        <g class="flow-node" data-flows="security mcp">
+          <rect x="884" y="338" width="228" height="96" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <!-- AWS SSM-style mark -->
+          <rect x="898" y="352" width="24" height="24" rx="5" fill="#fff7ed" stroke="#c2410c" stroke-width="1"/>
+          <rect x="905" y="362" width="10" height="8" rx="1.5" fill="none" stroke="#c2410c" stroke-width="1.4"/>
+          <path d="M 907 362 V 359 A 3 3 0 0 1 913 359 V 362" fill="none" stroke="#c2410c" stroke-width="1.4"/>
+          <text x="932" y="366" fill="#1c1917" font-size="12.5" font-weight="700">AWS SSM Store</text>
+          <text x="900" y="392" fill="#57534e" font-size="10">• SecureString (Standard Tier)</text>
+          <text x="900" y="408" fill="#57534e" font-size="10">• Cold-start cached · Least IAM</text>
+          <text x="900" y="424" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">/twiggy-genie/prod/*</text>
+        </g>
+
+        <!-- Node 10: Neon PostgreSQL -->
+        <g class="flow-node" data-flows="rag mcp security">
+          <rect x="884" y="466" width="228" height="104" rx="8" fill="#ffffff" stroke="#1c1917" stroke-width="1.1"/>
+          <text x="900" y="492" fill="#1c1917" font-size="12.5" font-weight="700">Neon PostgreSQL</text>
+          <text x="900" y="508" fill="#57534e" font-size="10">• 120 Kitchens · 3,000 Dishes</text>
+          <text x="900" y="524" fill="#57534e" font-size="10">• Users, CartItem, Order, McpApiKey</text>
+          <text x="900" y="540" fill="#57534e" font-size="10">• Prisma 7 + @prisma/adapter-pg</text>
+          <text x="900" y="556" fill="#64605b" font-size="9.5" font-family="JetBrains Mono, monospace">sslmode=verify-full</text>
+        </g>
+      </svg>
+
+      <div class="meta-strip">
+        <div class="mono">
+          STACK: Next.js 16 · TypeScript · Express 5 · Prisma 7 · Neon Postgres · AWS SAM (nodejs24.x)
+        </div>
+        <div class="mono">
+          ap-south-1 · Zero hardcoded secrets
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

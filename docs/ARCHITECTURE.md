@@ -82,4 +82,28 @@ sequenceDiagram
   API-->>User: data: {"type":"done","latencyMs":...,"toolCallsCount":...}
 ```
 
+---
+
+## 5. Phase 5: 4-Stage Knowledge-Graph RAG, Groq Failover & AWS Serverless SAM
+
+> Interactive visual topology: **[`docs/architecture.html`](architecture.html)**
+
+```mermaid
+flowchart LR
+  Amplify["AWS Amplify (Next.js 16)"] -->|HTTPS / SSE| Apigw["API Gateway HTTP v2 (/prod)"]
+  Ext["AI Clients (Bearer tg_mcp_...)"] -->|POST /mcp| Apigw
+  Apigw -->|ANY /api/*| ApiFn["TwiggyApiFunction (Lambda nodejs24.x)"]
+  Apigw -->|POST /mcp| McpFn["TwiggyMcpFunction (Lambda nodejs24.x)"]
+  ApiFn -->|4-Stage RAG| Groq["Groq (openai/gpt-oss-120b) -> Cloudflare AI"]
+  ApiFn --> Core["@twiggy-genie/mcp-core"]
+  McpFn --> Core
+  McpFn -.->|SecureString| SSM["AWS SSM Parameter Store"]
+  Core -->|Prisma 7| Neon[("Neon PostgreSQL")]
+```
+
+- **Groq-First Multi-Provider Failover (`llmProvider.ts`):** Uses `openai/gpt-oss-120b` (synthesis) and `openai/gpt-oss-20b` (fast intent) on Groq with `429` cooldown tracking and automatic Cloudflare AI Gateway fallback.
+- **4-Stage Retrieval & Ranking (`dishRanker.ts` + `culinaryKnowledgeGraph.ts`):** Deterministic SQL & allergen/meal-type hard gates before weighted macro-nutrition (`proteinG`, `carbsG`, `fiberG`, `sugarG`, `calories`), hotel affinity, and quality scoring.
+- **AWS Serverless (`infra/sam/template.yaml`):** Both `TwiggyApiFunction` (`apps/api/src/lambda.ts`) and `TwiggyMcpFunction` (`apps/lambda-mcp/src/handler.ts`) run on `nodejs24.x`, resolving `SecureString` parameters from `/twiggy-genie/<stage>/*` at cold start.
+
+
 

@@ -1,73 +1,92 @@
+<div align="center">
+
+<img src="apps/web/public/logo.png" alt="Twiggy Genie Logo" width="84" />
+
 # Twiggy Genie
 
-**Twiggy Genie** is a safety-first, multilingual AI culinary concierge and food-ordering platform built with Next.js App Router, Express, Prisma 7 + Neon PostgreSQL, Groq / Cloudflare Workers AI, and a framework-agnostic Model Context Protocol (MCP) core deployable to AWS Lambda + API Gateway.
+**Safety-First Multilingual AI Culinary Concierge & Serverless MCP Ordering Platform**
+
+[![AWS Amplify](https://img.shields.io/badge/AWS_Amplify-FF9900?style=for-the-badge&logo=awsamplify&logoColor=white)](docs/AMPLIFY_DEPLOYMENT.md)
+[![AWS Lambda](https://img.shields.io/badge/AWS_Lambda-Node_24-FF9900?style=for-the-badge&logo=awslambda&logoColor=white)](infra/sam/template.yaml)
+[![Amazon API Gateway](https://img.shields.io/badge/API_Gateway-HTTP_v2-FF4F8B?style=for-the-badge&logo=amazonapigateway&logoColor=white)](infra/sam/template.yaml)
+[![AWS SSM](https://img.shields.io/badge/AWS_SSM-SecureString-232F3E?style=for-the-badge&logo=amazonaws&logoColor=white)](scripts/localstack/init-ssm.ps1)
+[![License: MIT](https://img.shields.io/badge/License-MIT-15803D?style=for-the-badge)](LICENSE)
+
+<br/>
+
+[![Tech Stack](https://skillicons.dev/icons?i=nextjs,ts,tailwind,express,prisma,postgres,aws,docker,githubactions)](https://skillicons.dev)
+
+<br/>
+
+[Interactive Architecture Diagram](docs/architecture.html) · [System Architecture](docs/ARCHITECTURE.md) · [AWS Amplify & SAM Guide](docs/AMPLIFY_DEPLOYMENT.md) · [Security Policy](SECURITY.md)
+
+</div>
 
 ---
 
-## Problem Statement
+## Why Twiggy Genie?
 
-LLM-powered food ordering assistants often fail in production due to:
-1. **Unenforced dietary & allergen safety** (relying on prompts instead of deterministic code/SQL gates).
-2. **Implicit or duplicate mutations** (adding items or placing orders during casual discovery or repeated voice transcripts).
-3. **Provider fragility** (hard failures when a single LLM gateway hits rate limits or model deprecations).
+LLM-powered food-ordering assistants often fail in production when dietary safety, cart mutations, or provider rate limits are left to prompt instructions alone. **Twiggy Genie** separates deterministic domain safety from natural-language synthesis:
 
-Twiggy Genie solves these with deterministic SQL + code guardrails, a 4-stage RAG dish-ranking engine, explicit `OrderConfirmation` checkout tokens, idempotent MCP tool execution, and ordered multi-provider LLM failover.
+- **Zero-Trust Allergen & Diet Gates:** Hard SQL + code exclusion across `allergens[]`, `name`, and `tags` (with synonym expansion) runs *before* any dish ranking or `add_to_cart`.
+- **4-Stage Knowledge-Graph RAG Engine:** Intent extraction → hard city/open/allergen/diet/budget SQL funnel → weighted macro-nutrition (`proteinG`, `carbsG`, `fiberG`, `sugarG`, `calories`), hotel-affinity, and rating scoring → grounded Groq / Cloudflare synthesis with dynamic follow-up `PromptSuggestions`.
+- **Explicit Checkout & Idempotency:** Multi-kitchen cart with item-derived safety badges, `> ₹2,000` high-value acknowledgment, 5-minute `OrderConfirmation` SHA-256 `cartHash`, and `Idempotency-Key` protection on both `add_to_cart` and `place_order`.
+- **AWS Serverless & LocalStack Ready:** Framework-agnostic `@twiggy-genie/mcp-core` powers both local Express (`/mcp`) and stateless AWS Lambda (`nodejs24.x`) behind HTTP API Gateway with AWS SSM `SecureString` parameter loading.
 
 ---
 
-## Architecture
+## System Architecture
+
+> Open the standalone editorial schematic: **[`docs/architecture.html`](docs/architecture.html)**
 
 ```mermaid
 flowchart LR
-  Web["Next.js 16 Web App (apps/web)"] -->|HTTPS / SSE| Api["Express API & Chat SSE (apps/api)"]
-  Web -->|Google OAuth 2.0| Api
-  Api -->|4-Stage RAG & Synthesis| Llm["LLM Failover (Groq Primary -> Cloudflare AI)"]
-  Api -->|Tool Calls| Core["Framework-Agnostic MCP Core (packages/mcp-core)"]
-  Ext["External AI Clients (Gemini / Cursor)"] -->|Bearer tg_mcp_...| Api
-  Ext -->|HTTP API Gateway| Lambda["Stateless MCP Lambda (apps/lambda-mcp)"]
-  Lambda --> Core
-  Core -->|Prisma 7 + PrismaPg| Db[("Neon PostgreSQL")]
+  Web["AWS Amplify · Next.js 16 (apps/web)"] -->|HTTPS / SSE| Gw["Amazon API Gateway v2 (/prod)"]
+  Ext["External AI Clients (Gemini / Cursor)"] -->|Bearer tg_mcp_...| Gw
+  Gw -->|ANY /api/*| ApiFn["TwiggyApiFunction · Lambda nodejs24.x"]
+  Gw -->|POST /mcp| McpFn["TwiggyMcpFunction · Lambda nodejs24.x"]
+  ApiFn -->|4-Stage RAG| Llm["Multi-Provider LLM (Groq -> Cloudflare AI)"]
+  ApiFn -->|Google OAuth 2.0| Google["accounts.google.com"]
+  ApiFn --> Core["@twiggy-genie/mcp-core"]
+  McpFn --> Core
+  McpFn -.->|SecureString Cold-Start| Ssm["AWS SSM Parameter Store"]
+  Core -->|Prisma 7 + PrismaPg| Neon[("Neon PostgreSQL (120 Kitchens · 3,000 Dishes)")]
 ```
 
----
+<details>
+<summary><strong>4-Stage Retrieval &amp; Ranking Pipeline (Deep Dive)</strong></summary>
 
-## Key Features
+1. **Stage A — Intent & Constraint Extraction (`extractTurnIntent`):** Classifies `GREETING`, `SYSTEM_PROBE`, `DISCOVERY`, `CART_ADD`, `CHECKOUT_PREVIEW`, `ORDER_CONFIRM`, and `ORDER_TRACK`. Greetings and system probes short-circuit with zero DB/cart mutations.
+2. **Stage B — Hard SQL & Allergen Funnel (`retrieveAndRankDishes`):** Filters open kitchens in the user's `city`, excludes blocked allergens and snack/confectionery items on meal queries, and enforces strict boolean diet/egg gates (`hasEgg`, `isVeg`, `veg_type`).
+3. **Stage C — Weighted Knowledge-Graph Scoring:** Scores candidates across macro nutrition (`proteinG`, `carbsG`, `fiberG`, `sugarG`, `calories`), hotel cuisine affinity + Haversine proximity, and `rating * log10(reviewCount + 1)`, deduplicated by `(restaurantId, normalizedName)` and capped at Top 8.
+4. **Stage D — Grounded Synthesis (`synthesizeGroundedReply`):** Sends only the Top 8 compact JSON records to Groq (`openai/gpt-oss-120b`) with Cloudflare AI fallback and `429` cooldown tracking, returning natural prose + 3–4 tailored `PromptSuggestions`.
 
-- **Deterministic Safety & Allergen Guardrails:** Hard SQL + code exclusion on `allergens[]`, `name`, and `tags` (with synonym expansion) before ranking or `add_to_cart`.
-- **4-Stage Retrieval & Ranking Engine:** Intent extraction → hard city/open/allergen/diet/budget SQL funnel → weighted macro-nutrition (`proteinG`, `carbsG`, `fiberG`, `sugarG`, `calories`), hotel affinity, and quality scoring → grounded synthesis with dynamic follow-up `PromptSuggestions`.
-- **Explicit Cart → Preview → Confirm Flow:** Multi-restaurant cart grouped by kitchen, live item-derived diet/allergen safety badge, `> ₹2,000` high-value acknowledgment, 5-minute `OrderConfirmation` TTL with SHA-256 `cartHash`, and 4-point auto-refund gate + human escalation (`SupportTicket`).
-- **Voice & Multilingual Concierge:** Supports English, Tamil, Hindi, Tanglish, and Hinglish with Web Speech API input and utterance-idempotent explicit `add_to_cart`.
-- **External "Connect with MCP":** Scoped `tg_mcp_...` Bearer API keys (stored as SHA-256 hashes) exposing all 8 MCP tools over `/mcp` or AWS Lambda.
-
----
-
-## Monorepo Layout
-
-| Path | Description |
-| --- | --- |
-| `apps/web` | Next.js 16 App Router + Tailwind CSS v4 + Framer Motion UI (`h-dvh` workspace, `/sign-in`, `/onboarding`, `/profile`, `/personal`) |
-| `apps/api` | Express 5 API, Google OAuth 2.0, SSE `/api/chat`, order/cart routes, and local `/mcp` server |
-| `apps/lambda-mcp` | Stateless AWS Lambda handler (`handler.ts`) for Streamable HTTP / JSON-RPC `/mcp` |
-| `packages/mcp-core` | Port-driven, framework-agnostic MCP tool definitions, Zod schemas, guardrails, and idempotent executor |
-| `prisma/` | Prisma 7 schema, `prisma7.config.ts`, seed (`120` restaurants, `3,000` dishes), and macro backfill |
-| `infra/sam` | AWS SAM template (`nodejs24.x` Lambda + HTTP API Gateway) & `env.local.json.example` |
-| `infra/localstack` | LocalStack Docker Compose configuration for local AWS emulation |
-| `scripts/localstack` | Automated smoke verification script (`smoke.mjs`) |
+</details>
 
 ---
 
-## Local Setup
+## Monorepo Structure
 
-### 1. Prerequisites
-- Node.js `>= 20` (CI runs Node `22`)
-- Neon PostgreSQL database URL
+| Workspace | Purpose | Tech |
+| --- | --- | --- |
+| [`apps/web`](apps/web) | `h-dvh` editorial chat UI, voice input, cart & live order timeline, `/sign-in`, `/onboarding`, `/profile` | Next.js 16, Tailwind v4, Framer Motion, Zod |
+| [`apps/api`](apps/api) | Express 5 API, Google OAuth 2.0, SSE `/api/chat`, order/cart routes, Lambda wrapper (`lambda.ts`) | Express 5, `@codegenie/serverless-express` |
+| [`apps/lambda-mcp`](apps/lambda-mcp) | Stateless AWS Lambda handler for `/mcp` with `tg_mcp_` / JWT auth & SSM cold-start loader | AWS Lambda (`nodejs24.x`), `@aws-sdk/client-ssm` |
+| [`packages/mcp-core`](packages/mcp-core) | Port-driven MCP tool definitions, Zod schemas, guardrails, and idempotent executor | TypeScript, Zod |
+| [`prisma/`](prisma) | Prisma 7 schema, `prisma7.config.ts`, seed (`120` kitchens, `3,000` dishes), macro backfill | Prisma 7.10.1, `@prisma/adapter-pg` |
+| [`infra/`](infra) | AWS SAM template (`infra/sam/template.yaml`) & LocalStack Compose (`infra/localstack/`) | AWS SAM, Docker |
 
-### 2. Install & Configure Environment
+---
+
+## Quick Start (Local Development)
+
+### 1. Install Dependencies
 ```bash
 npm ci
 npm --prefix apps/web ci
 cp .env.example .env
 ```
+
 Configure `apps/web/.env.local`:
 ```env
 NEXT_PUBLIC_API_URL=http://localhost:4000
@@ -75,7 +94,7 @@ NEXT_PUBLIC_USE_MOCK=false
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 ```
 
-### 3. Database Setup & Seed
+### 2. Initialize Neon Postgres & Seed Catalog
 ```bash
 npm run db:generate
 npm run db:migrate
@@ -83,9 +102,9 @@ npx tsx prisma/seed.ts
 npx tsx prisma/backfillDishMetadata.ts
 ```
 
-### 4. Run Locally
+### 3. Start API & Web App
 ```bash
-# Terminal 1 — API & MCP Server (http://localhost:4000)
+# Terminal 1 — API & Local /mcp Server (http://localhost:4000)
 npm run dev
 
 # Terminal 2 — Next.js Frontend (http://localhost:3000)
@@ -94,38 +113,41 @@ npm run dev:web
 
 ---
 
-## Environment Variables
+<details>
+<summary><strong>Environment Variables Reference (<code>.env.example</code>)</strong></summary>
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | Neon PostgreSQL connection string (`?sslmode=verify-full`) |
-| `JWT_SECRET` | Yes | Secret for signing 24h user session JWTs |
-| `GROQ_API_KEY` | Recommended | Primary LLM provider API key (`openai/gpt-oss-120b`) |
-| `GROQ_BASE_URL` | No | Defaults to `https://api.groq.com/openai/v1` |
-| `CLOUDFLARE_AI_GATEWAY_URL` | Optional | Secondary LLM fallback endpoint |
+| `DATABASE_URL` | Yes | Neon PostgreSQL URL (`?sslmode=verify-full`) |
+| `JWT_SECRET` | Yes | Signing secret for 24h session JWTs |
+| `GROQ_API_KEY` | Recommended | Primary LLM key (`GROQ_MODEL=openai/gpt-oss-120b`, `GROQ_FAST_MODEL=openai/gpt-oss-20b`) |
+| `CLOUDFLARE_AI_GATEWAY_URL` | Optional | Secondary LLM fallback endpoint (`/compat`) |
 | `CLOUDFLARE_API_TOKEN` | Optional | Cloudflare Workers AI token |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth 2.0 client ID |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth 2.0 client secret |
-| `GOOGLE_CALLBACK_URL` | Optional | Defaults to `http://localhost:4000/api/auth/google/callback` |
-| `NEXT_PUBLIC_API_URL` | Yes (Web) | Backend API base URL (`http://localhost:4000` in dev) |
-| `NEXT_PUBLIC_USE_MOCK` | Yes (Web) | Set `"false"` for live Postgres + AI |
+| `GOOGLE_CALLBACK_URL` | Optional | OAuth callback URL (`.../api/auth/google/callback`) |
+| `NEXT_PUBLIC_API_URL` | Yes (Web) | Backend API / API Gateway base URL |
+| `NEXT_PUBLIC_USE_MOCK` | Yes (Web) | Set `"false"` for live Neon + AI |
 
----
+</details>
 
-## MCP Tools Summary (`/mcp`)
+<details>
+<summary><strong>8 MCP Tools (<code>POST /mcp</code>)</strong></summary>
 
-All 8 tools bind `userId` strictly from the verified JWT or `tg_mcp_` Bearer key—never from tool arguments:
+Every tool binds `userId` strictly from the verified JWT or SHA-256 `tg_mcp_` Bearer key—never from LLM tool arguments:
 
-| Tool | Purpose |
+| Tool | Description |
 | --- | --- |
-| `search_restaurants` | Search open partner kitchens in the user's city with dynamic ETA |
-| `get_menu` | Fetch menu dishes tagged with `safe_for_user` diet/allergen checks |
-| `add_to_cart` | Idempotently add safe dishes from open kitchens to the user's cart |
-| `view_cart` | Return grouped items, subtotal, GST (5%), delivery fee, and safety status |
+| `search_restaurants` | Search open kitchens in the user's city with dynamic Haversine ETA |
+| `get_menu` | Retrieve dishes tagged with `safe_for_user` diet & allergen checks |
+| `add_to_cart` | Idempotently add safe dishes from open kitchens (`Idempotency-Key` supported) |
+| `view_cart` | Grouped items, subtotal, GST (5%), delivery fee, and safety status |
 | `preview_order` | Compute `cartHash` and mint a 5-minute `OrderConfirmation` |
-| `place_order` | Idempotently place an order inside a Prisma transaction (`high_value_ack` if `> ₹2,000`) |
-| `track_order` | Retrieve live 5-stage order status and timeline for owned orders |
-| `cancel_order` | Execute the 4-point auto-refund gate (`PLACED`/`ACCEPTED`) or return hotel/HITL guidance |
+| `place_order` | Idempotently create an order inside a Prisma transaction (`high_value_ack` if `> ₹2,000`) |
+| `track_order` | Live 5-stage order status and timeline for owned orders |
+| `cancel_order` | 4-point auto-refund gate (`PLACED`/`ACCEPTED`) or hotel/HITL escalation guidance |
+
+</details>
 
 ---
 
@@ -139,15 +161,18 @@ npm run build       # Production build (packages/mcp-core + apps/web)
 npm run smoke       # Live /mcp 401, tools/list, and Bengaluru <= ₹300 veg check
 ```
 
+## AWS Serverless & Amplify Deployment
+
+- **Frontend (`apps/web`):** Deploy to **AWS Amplify** — see [AMPLIFY_DEPLOYMENT.md](docs/AMPLIFY_DEPLOYMENT.md).
+- **Backend & MCP (`ap-south-1`):** Seed SSM `SecureString` parameters and deploy with AWS SAM (`nodejs24.x`):
+  ```powershell
+  sam build -t .\infra\sam\template.yaml --region ap-south-1
+  sam deploy -t .\.aws-sam\build\template.yaml --stack-name twiggy-genie-mcp-prod --region ap-south-1 --capabilities CAPABILITY_IAM --parameter-overrides EnvironmentName=prod
+  ```
+
 ---
 
-## Deployment
+## Contributing & License
 
-- **Frontend (`apps/web`):** Deploy on **AWS Amplify** — see [AMPLIFY_DEPLOYMENT.md](file:///e:/Projects/Products/twiggy-genie/docs/AMPLIFY_DEPLOYMENT.md).
-- **Serverless MCP (`apps/lambda-mcp`):** Deploy with **AWS SAM** using [infra/sam/template.yaml](file:///e:/Projects/Products/twiggy-genie/infra/sam/template.yaml) (`npm run mcp:sam:build`).
-
----
-
-## License
-
-MIT — see [LICENSE](file:///e:/Projects/Products/twiggy-genie/LICENSE).
+Contributions are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).  
+Licensed under the **MIT License** ([LICENSE](LICENSE)).
