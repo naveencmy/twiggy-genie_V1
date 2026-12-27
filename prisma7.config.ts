@@ -1,5 +1,4 @@
 import { createRequire } from "node:module";
-import { defineConfig } from "prisma/config";
 
 try {
   createRequire(import.meta.url)("dotenv/config");
@@ -7,7 +6,7 @@ try {
   // Optional in CI where DATABASE_URL is already set in environment
 }
 
-export default defineConfig({
+export default {
   schema: "prisma/schema.prisma",
   migrations: {
     path: "prisma/migrations",
@@ -15,4 +14,4 @@ export default defineConfig({
   datasource: {
     url: process.env["DATABASE_URL"],
   },
-});
+};
