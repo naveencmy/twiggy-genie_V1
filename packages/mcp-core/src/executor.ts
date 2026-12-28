@@ -74,8 +74,12 @@ export function createMcpCore(deps: McpCoreDeps) {
     try {
       switch (toolName) {
         case "search_restaurants": {
+          const targetCity =
+            typeof args.city === "string" && args.city.trim().length > 0
+              ? args.city.trim()
+              : user.city;
           const restaurants = await deps.db.searchRestaurants({
-            city: user.city,
+            city: targetCity,
             query: typeof args.query === "string" ? args.query : undefined,
             cuisine: typeof args.cuisine === "string" ? args.cuisine : undefined,
             maxPrice: typeof args.max_price === "number" ? args.max_price : undefined,
@@ -108,10 +112,16 @@ export function createMcpCore(deps: McpCoreDeps) {
             action: "mcp:search_restaurants",
             status: "ok",
             durationMs: Date.now() - startedAt,
-            meta: { count: enriched.length },
+            meta: {
+              promptCity: typeof args.city === "string" ? args.city : null,
+              profileCity: user.city,
+              effectiveCity: targetCity,
+              rawCount: restaurants.length,
+              count: enriched.length,
+            },
           });
           return {
-            payload: { city: user.city, count: enriched.length, restaurants: enriched },
+            payload: { city: targetCity, count: enriched.length, restaurants: enriched },
           };
         }
 

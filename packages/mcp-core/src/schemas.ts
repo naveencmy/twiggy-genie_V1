@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const SearchRestaurantsSchema = z.object({
+  city: z.string().max(80).optional(),
   query: z.string().max(120).optional(),
   cuisine: z.string().max(80).optional(),
   max_price: z.number().int().min(1).max(4).optional(),
@@ -52,6 +53,7 @@ export const MCP_TOOL_DEFINITIONS: McpToolDefinition[] = [
     inputSchema: {
       type: "object",
       properties: {
+        city: { type: "string", maxLength: 80 },
         query: { type: "string", maxLength: 120 },
         cuisine: { type: "string", maxLength: 80 },
         max_price: { type: "integer", minimum: 1, maximum: 4 },

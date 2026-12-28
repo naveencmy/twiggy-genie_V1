@@ -103,7 +103,11 @@ flowchart LR
 
 - **Groq-First Multi-Provider Failover (`llmProvider.ts`):** Uses `openai/gpt-oss-120b` (synthesis) and `openai/gpt-oss-20b` (fast intent) on Groq with `429` cooldown tracking and automatic Cloudflare AI Gateway fallback.
 - **4-Stage Retrieval & Ranking (`dishRanker.ts` + `culinaryKnowledgeGraph.ts`):** Deterministic SQL & allergen/meal-type hard gates before weighted macro-nutrition (`proteinG`, `carbsG`, `fiberG`, `sugarG`, `calories`), hotel affinity, and quality scoring.
-- **AWS Serverless (`infra/sam/template.yaml`):** Both `TwiggyApiFunction` (`apps/api/src/lambda.ts`) and `TwiggyMcpFunction` (`apps/lambda-mcp/src/handler.ts`) run on `nodejs24.x`, resolving `SecureString` parameters from `/twiggy-genie/<stage>/*` at cold start.
+- **AWS Serverless (`infra/sam/template.yaml`):** Stack `twiggy-genie-mcp-prod` (`ap-south-1`) deploys both `TwiggyApiFunction` (`apps/api/src/lambda.ts`) and `TwiggyMcpFunction` (`apps/lambda-mcp/src/handler.ts`) on `nodejs24.x`, resolving `SecureString` parameters from `/twiggy-genie/prod/*` at cold start and connecting to Neon Postgres (`ap-southeast-1`).
+- **Amplify Gen3 Frontend (`apps/web`):** Deployed at `https://twiggy-genie-v1.amplify.app` via `@aws-amplifygen3/adapter-nextjs`.
+- **OAuth Stage-Prefix Routing & Credential Hygiene:** `apps/api/src/lambda.ts` strips the API Gateway stage prefix (`/prod`) from `rawPath` / `requestContext.http.path` so `/prod/api/auth/google` matches Express `/api/auth/google` (`302` to `accounts.google.com`). Secrets live solely in SSM `/twiggy-genie/prod/*` and rotated local `.env` files.
+
+See [`docs/WALKTHROUGH_PREP.md`](WALKTHROUGH_PREP.md) for exact code pointers, confirmation lifecycle, policy boundaries, and eval postmortems.
 
 
 

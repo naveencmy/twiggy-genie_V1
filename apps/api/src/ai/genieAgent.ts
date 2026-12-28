@@ -1325,15 +1325,21 @@ export async function runGenieAgentTurn(params: {
 
   // Stage A/B/C/D: Deterministic 4-Stage RAG & Ranking Pipeline for Discovery turns
   if (extracted.intent === "DISCOVERY") {
-    const { dishes, dietOverrideNote } = await retrieveAndRankDishes(
-      params.auth.user,
-      extracted
-    );
+    const {
+      dishes,
+      dietOverrideNote,
+      effectiveCity,
+      emptyReason,
+      rawRestaurantsInCity,
+    } = await retrieveAndRankDishes(params.auth.user, extracted);
     const synthesized = await synthesizeGroundedReply({
       userQuery: params.userMessage,
       user: params.auth.user,
       dishes,
       dietOverrideNote,
+      effectiveCity,
+      emptyReason,
+      rawRestaurantsInCity,
       extracted,
     });
     const cleanReply = sanitizeAssistantOutput(synthesized.reply);

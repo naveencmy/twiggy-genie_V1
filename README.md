@@ -18,9 +18,24 @@
 
 <br/>
 
-[Interactive Architecture Diagram](docs/architecture.html) · [System Architecture](docs/ARCHITECTURE.md) · [AWS Amplify & SAM Guide](docs/AMPLIFY_DEPLOYMENT.md) · [Security Policy](SECURITY.md)
+[Interactive Architecture Diagram](docs/architecture.html) · [System Architecture](docs/ARCHITECTURE.md) · [Walkthrough Prep](docs/WALKTHROUGH_PREP.md) · [AWS Amplify & SAM Guide](docs/AMPLIFY_DEPLOYMENT.md) · [Security Policy](SECURITY.md)
 
 </div>
+
+---
+
+## Deployed State (Late Dec 2026)
+
+| Layer | Service / Target | Details |
+| --- | --- | --- |
+| **Frontend (`apps/web`)** | **AWS Amplify Gen3** (`https://twiggy-genie-v1.amplify.app`) | Next.js 16 App Router built with `@aws-amplifygen3/adapter-nextjs` |
+| **Backend & MCP (`apps/api`, `apps/lambda-mcp`)** | **AWS SAM** (`twiggy-genie-mcp-prod`, `ap-south-1`) | `TwiggyApiFunction` & `TwiggyMcpFunction` (`nodejs24.x`) behind HTTP API Gateway (`/prod`) |
+| **Secrets & Config** | **AWS SSM Parameter Store** | Encrypted `SecureString` parameters under `/twiggy-genie/prod/*` (loaded & cached at cold start) |
+| **Database** | **Neon Serverless PostgreSQL** (`ap-southeast-1`) | Prisma 7.10.1 + `@prisma/adapter-pg` (`120` kitchens, `3,000` dishes) |
+
+> **Routing & Credential Hygiene Note:**
+> - HTTP API Gateway forwards the `/prod` stage prefix (`rawPath: "/prod/api/..."`); `apps/api/src/lambda.ts` strips `/${stage}` dynamically before Express routing so `/api/auth/google` returns `302` to `accounts.google.com`. Ensure `GOOGLE_CALLBACK_URL` in SSM `/twiggy-genie/prod/GOOGLE_CALLBACK_URL` and Google Cloud Console authorized redirect URIs match `https://<api-gateway-host>/prod/api/auth/google/callback`.
+> - All runtime secrets (`DATABASE_URL`, `JWT_SECRET`, `GROQ_API_KEY`, `GOOGLE_CLIENT_SECRET`) are stored in `.env` (local) or SSM `/twiggy-genie/prod/*` (cloud) and rotated out-of-band; zero literal credentials are committed to git.
 
 ---
 

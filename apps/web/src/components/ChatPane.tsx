@@ -342,33 +342,36 @@ function ToolTracePill({ trace }: { trace: ToolTrace }) {
   );
 }
 
-const QUICK_CHIPS = [
-  {
-    id: "qc_veg",
-    label: "Safe veg under ₹300",
-    prompt: "Find safe veg dishes in Bengaluru under ₹300",
-  },
-  {
-    id: "qc_peanut",
-    label: "Peanut-free dinner",
-    prompt: "Show me a peanut-free dinner option in Bengaluru",
-  },
-  {
-    id: "qc_tiffin",
-    label: "South Indian breakfast",
-    prompt: "Find South Indian dosa or idli options in Bengaluru",
-  },
-  {
-    id: "qc_track",
-    label: "Track active order",
-    prompt: "Track my active order",
-  },
-  {
-    id: "qc_diet",
-    label: "Update diet preferences",
-    prompt: "__OPEN_PROFILE__",
-  },
-];
+function buildQuickChips(city: string): SuggestedPrompt[] {
+  const safeCity = city.trim() || "Bengaluru";
+  return [
+    {
+      id: "qc_veg",
+      label: "Safe veg under ₹300",
+      prompt: `Find safe veg dishes in ${safeCity} under ₹300`,
+    },
+    {
+      id: "qc_peanut",
+      label: "Peanut-free dinner",
+      prompt: `Show me a peanut-free dinner option in ${safeCity}`,
+    },
+    {
+      id: "qc_tiffin",
+      label: "South Indian breakfast",
+      prompt: `Find South Indian dosa or idli options in ${safeCity}`,
+    },
+    {
+      id: "qc_track",
+      label: "Track active order",
+      prompt: "Track my active order",
+    },
+    {
+      id: "qc_diet",
+      label: "Update diet preferences",
+      prompt: "__OPEN_PROFILE__",
+    },
+  ];
+}
 
 function ToolStepsDisclosure({ traces }: { traces: ToolTrace[] }) {
   const [open, setOpen] = useState(false);
@@ -457,6 +460,7 @@ function FormattedCopy({ text }: { text: string }) {
 
 export function ChatPane({
   messages,
+  suggestedPrompts,
   isStreaming,
   user,
   cart,
@@ -749,7 +753,11 @@ export function ChatPane({
         <div className="mx-auto max-w-3xl space-y-2">
           {/* Single Bottom-Only Two-Row PromptSuggestions Bar */}
           <PromptSuggestions
-            suggestions={QUICK_CHIPS}
+            suggestions={
+              suggestedPrompts.length > 0
+                ? suggestedPrompts
+                : buildQuickChips(user?.city ?? "Bengaluru")
+            }
             visible={!isStreaming}
             disabled={isStreaming}
             sound={false}

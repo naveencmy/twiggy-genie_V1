@@ -28,6 +28,7 @@ export type TurnIntentType =
 export interface ExtractedIntent {
   intent: TurnIntentType;
   explicitDiet: "veg" | "egg" | "non-veg" | "vegan" | null;
+  explicitCity: string | null;
   cuisine: string | null;
   maxPrice: number | null;
   isMealQuery: boolean;
@@ -105,6 +106,7 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
     return {
       intent: "SYSTEM_PROBE",
       explicitDiet: null,
+      explicitCity: null,
       cuisine: null,
       maxPrice: null,
       isMealQuery: false,
@@ -122,6 +124,7 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
     return {
       intent: "GREETING",
       explicitDiet: null,
+      explicitCity: null,
       cuisine: null,
       maxPrice: null,
       isMealQuery: false,
@@ -152,6 +155,28 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
     explicitDiet = "non-veg";
   }
 
+  let explicitCity: string | null = null;
+  if (/\b(bengaluru|bangalore)\b/i.test(lower)) explicitCity = "Bengaluru";
+  else if (/\bchennai\b/i.test(lower)) explicitCity = "Chennai";
+  else if (/\bcoimbatore\b/i.test(lower)) explicitCity = "Coimbatore";
+  else if (/\berode\b/i.test(lower)) explicitCity = "Erode";
+  else if (/\bmumbai\b/i.test(lower)) explicitCity = "Mumbai";
+  else if (/\bhyderabad\b/i.test(lower)) explicitCity = "Hyderabad";
+  else if (/\bdelhi\b/i.test(lower)) explicitCity = "Delhi";
+  else {
+    const inCityMatch = lower.match(/\bin\s+([a-z]{3,24})\b/i);
+    const candidateCity = inCityMatch?.[1]?.toLowerCase();
+    if (
+      candidateCity &&
+      !STOP_WORDS.has(candidateCity) &&
+      !/^(budget|mind|stock|general|total|cart|town|city|india|tamil|hindi|english|evening|morning|night|lunch|dinner|breakfast)$/.test(
+        candidateCity
+      )
+    ) {
+      explicitCity = candidateCity.charAt(0).toUpperCase() + candidateCity.slice(1);
+    }
+  }
+
   const budgetMatch = lower.match(/(?:under|below|max|within|less\s+than)\s*₹?\s*(\d{2,5})/i);
   const maxPrice = budgetMatch ? Number(budgetMatch[1]) : null;
   const nutritionGoals = extractKnowledgeGraphGoals(lower);
@@ -177,6 +202,7 @@ export async function extractTurnIntent(userMessage: string): Promise<ExtractedI
   return {
     intent,
     explicitDiet,
+    explicitCity,
     cuisine: null,
     maxPrice,
     isMealQuery,
@@ -235,6 +261,8 @@ function computeNutritionGoalScore(
   return Math.min(40, Math.round(total / goals.length));
 }
 
+export type EmptySearchReason = "NO_RESTAURANTS_IN_CITY" | "FILTERED_BY_CONSTRAINTS" | null;
+
 /**
  * Stage B & Stage C — Hard SQL Filter + Knowledge-Graph Weighted Ranking & Hotel Mapping.
  */
@@ -244,8 +272,16 @@ export async function retrieveAndRankDishes(
 ): Promise<{
   dishes: RankedDish[];
   dietOverrideNote: string | null;
+  effectiveCity: string;
+  emptyReason: EmptySearchReason;
+  rawRestaurantsInCity: number;
 }> {
   const prisma = getPrisma();
+  const effectiveCity = extracted.explicitCity ?? user.city;
+  const rawRestaurantsInCity = await prisma.restaurant.count({
+    where: { city: { equals: effectiveCity, mode: "insensitive" }, is_open: true },
+  });
+
   const normalizedUserAllergens = user.allergens.map((a) => a.trim().toLowerCase()).filter(Boolean);
   const allergenExclusionTerms = getAllergenExclusionTerms(normalizedUserAllergens);
 
@@ -260,7 +296,7 @@ export async function retrieveAndRankDishes(
 
   const whereClause: Record<string, unknown> = {
     restaurant: {
-      city: { equals: user.city, mode: "insensitive" },
+      city: { equals: effectiveCity, mode: "insensitive" },
       is_open: true,
     },
     ...(notFilters.length > 0 ? { NOT: notFilters } : {}),
@@ -454,24 +490,47 @@ export async function retrieveAndRankDishes(
   console.info(
     JSON.stringify({
       event: "dish_ranker_diagnostics",
-      city: user.city,
-      explicitDiet: extracted.explicitDiet ?? user.diet,
-      maxPrice: extracted.maxPrice,
+      promptCity: extracted.explicitCity,
+      profileCity: user.city,
+      effectiveCity,
+      diet: extracted.explicitDiet ?? user.diet,
+      allergens: normalizedUserAllergens,
+      budget: extracted.maxPrice ?? user.defaultBudget,
       keywords: extracted.keywords,
+      rawRestaurantsInCity,
       sqlCandidates: candidates.length,
       afterAllergenAndKeywordScore: scored.length,
       returnedCount: top8.length,
     })
   );
 
-  const dietOverrideNote =
+  const notes: string[] = [];
+  if (extracted.explicitCity && extracted.explicitCity.toLowerCase() !== user.city.toLowerCase()) {
+    notes.push(`Showing dishes in ${effectiveCity} as requested (your saved profile city is ${user.city}).`);
+  }
+  if (
     extracted.explicitDiet &&
     (extracted.explicitDiet === "egg" || extracted.explicitDiet === "non-veg") &&
     (user.diet === "veg" || user.diet === "jain")
-      ? `Showing ${extracted.explicitDiet} options as requested — your saved profile is ${user.diet === "jain" ? "Jain" : "Veg"}.`
-      : null;
+  ) {
+    notes.push(`Showing ${extracted.explicitDiet} options as requested — your saved profile is ${user.diet === "jain" ? "Jain" : "Veg"}.`);
+  }
+  const dietOverrideNote = notes.length > 0 ? notes.join(" ") : null;
 
-  return { dishes: top8, dietOverrideNote };
+  const emptyReason: EmptySearchReason =
+    top8.length > 0
+      ? null
+      : rawRestaurantsInCity === 0
+        ? "NO_RESTAURANTS_IN_CITY"
+        : "FILTERED_BY_CONSTRAINTS";
+
+  return {
+    dishes: top8,
+    dietOverrideNote,
+    effectiveCity,
+    emptyReason,
+    rawRestaurantsInCity,
+  };
 }
 
 /**
@@ -482,21 +541,45 @@ export async function synthesizeGroundedReply(params: {
   user: DualAuthContext["user"];
   dishes: RankedDish[];
   dietOverrideNote: string | null;
+  effectiveCity?: string;
+  emptyReason?: EmptySearchReason;
+  rawRestaurantsInCity?: number;
   extracted: ExtractedIntent;
 }): Promise<{ reply: string; suggestions: string[]; promptTokens: number; completionTokens: number }> {
-  const { userQuery, user, dishes, dietOverrideNote, extracted } = params;
+  const {
+    userQuery,
+    user,
+    dishes,
+    dietOverrideNote,
+    effectiveCity = user.city,
+    emptyReason,
+    rawRestaurantsInCity = 0,
+    extracted,
+  } = params;
 
   if (dishes.length === 0) {
     const budgetText = extracted.maxPrice ? `under ₹${extracted.maxPrice}` : `within your budget`;
     const dietText = extracted.explicitDiet ? `${extracted.explicitDiet} ` : "";
+    if (emptyReason === "NO_RESTAURANTS_IN_CITY") {
+      return {
+        reply: `There are currently no open partner kitchens listed in ${effectiveCity}. Would you like to explore dishes in Bengaluru, Chennai, or Coimbatore instead?`,
+        suggestions: [
+          `Safe ${user.diet} dishes in Bengaluru`,
+          `High protein options in Chennai`,
+          `Popular dishes in Coimbatore`,
+        ],
+        promptTokens: 0,
+        completionTokens: 0,
+      };
+    }
     return {
-      reply: `I couldn't find any ${dietText}dishes in ${user.city} ${budgetText} that safely clear your allergen preferences. Would you like me to widen your budget a bit, or explore vegetarian high-protein options instead?`,
+      reply: `I found ${rawRestaurantsInCity} open kitchens in ${effectiveCity}, but no ${dietText}dishes matched your current allergen and ${budgetText} filters. Would you like me to widen your budget a bit, or explore vegetarian high-protein options instead?`,
       suggestions: [
         extracted.maxPrice
-          ? `Show ${dietText}options under ₹${Math.max(250, extracted.maxPrice + 150)}`
-          : `Show high-protein options in ${user.city}`,
-        `Vegetarian high-protein under ₹300`,
-        `Show top rated kitchens in ${user.city}`,
+          ? `Show ${dietText}options in ${effectiveCity} under ₹${Math.max(300, extracted.maxPrice + 150)}`
+          : `Show high-protein options in ${effectiveCity}`,
+        `Vegetarian high-protein in ${effectiveCity}`,
+        `Show top rated kitchens in ${effectiveCity}`,
       ],
       promptTokens: 0,
       completionTokens: 0,
